@@ -126,6 +126,7 @@ Cost column legend: **Free** = open-source/unlimited, **Free tier** = free with 
 - **Why:** Laptop listings are read- and bandwidth-heavy; R2 has zero egress fees, 10 GB free, S3-compatible API (works with Medusa's S3 file provider and presigned uploads), and Cloudflare's CDN edge in India. Next Image handles resizing/format conversion.
 - **Alternatives considered:** Cloudinary (best transformations/background removal, but credits deplete under bandwidth and paid tiers jump steeply), Supabase Storage (not using Supabase), self-hosted.
 - **Revisit if:** automated background removal/smart cropping/video becomes a requirement — can add Cloudinary for that pipeline only while keeping originals in R2.
+- **Interim (2026-12-22):** R2 activation requires a card/payment method even on the free tier, and B2 public buckets also require a card. A no-card interim (Cloudinary, or Supabase Storage as the zero-code S3-compatible fallback) is pending owner approval — see `docs/STATE.md` SVC-01. R2 remains the target once a card is available.
 
 ### D-09 Email: Resend — Approved
 
