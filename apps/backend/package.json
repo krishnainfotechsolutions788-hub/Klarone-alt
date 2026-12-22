@@ -19,7 +19,9 @@
     "@medusajs/cli": "2.25.1",
     "@medusajs/dashboard": "2.25.1",
     "@medusajs/framework": "2.25.1",
-    "@medusajs/medusa": "2.25.1"
+    "@medusajs/medusa": "2.25.1",
+    "@opentelemetry/exporter-trace-otlp-http": "0.303.0",
+    "@sentry/node": "11.29.0"
   },
   "devDependencies": {
     "@swc/core": "^1.7.28",

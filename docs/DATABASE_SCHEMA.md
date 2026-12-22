@@ -1,7 +1,7 @@
 # DATABASE SCHEMA: Klarone
 
 **Status:** Approved
-**Version:** 0.1
+**Version:** 0.2
 **Last updated:** 2026-12-22
 
 ## 1. Document status
@@ -143,7 +143,9 @@ erDiagram
 | `is_active` | boolean | Listing active flag (separate from stock) |
 | `created_at`, `updated_at` | timestamptz | |
 
-### 5.2 Search module (`search`)
+### 5.2 Search module (`search` — Medusa module key `search_custom`)
+
+> Medusa reserves the module key `search` for its built-in Search Module (`Modules.SEARCH`), so the custom Klarone module registers under `search_custom`. Tables below keep the `search_*` names.
 
 **`search_document`** — one row per product, rebuilt by the enrichment pipeline.
 
@@ -678,3 +680,4 @@ erDiagram
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-22 | 0.1 | Data model drafted: custom modules for refurb, search, AI, access/audit, orders/COD/invoicing, platform; indexes, lifecycle, retention, open decisions |
+| 2026-12-22 | 0.2 | Clarified custom search module registers under Medusa key `search_custom` (`search` is reserved by Medusa's built-in Search Module) |

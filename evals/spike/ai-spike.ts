@@ -212,6 +212,7 @@ Rules:
   3. "Anything else that matters?"
   Put the question in clarifying_question and leave use_cases empty. Never recommend in this case.
 - Never ask the buyer about RAM, SSD, GPU, or processor. If the buyer mentions those terms, honour them.
+- gpu_required must be true or false, never null (false when the buyer did not ask for dedicated graphics). Arrays must be [] when empty, never null.
 - "travel daily" / "light" → weight_max_kg = 1.6 (proposed default); "full day battery" → battery_min_pct = 85.
 - "gaming" → use_cases ["gaming"], gpu_required true, gpu_type "dedicated".
 - "college" / "study" → "student"; "office" / "Excel" / "Tally" → "business"; "editing" / "design" / "video" → "creator"; "coding" / "programming" → "coding".
@@ -248,12 +249,17 @@ interface StreamResult {
   content: string
   firstTokenMs: number | null
   totalMs: number
+  retryWaitMs: number
   usage: Usage | null
   usageSource: "provider" | "estimated"
 }
 
 function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4)
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 async function streamGroqChat(opts: {
@@ -263,29 +269,66 @@ async function streamGroqChat(opts: {
   user: string
   maxTokens: number
 }): Promise<StreamResult> {
-  const started = performance.now()
-  const response = await fetch(GROQ_CHAT_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${opts.apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: opts.model,
-      messages: [
-        { role: "system", content: opts.system },
-        { role: "user", content: opts.user },
-      ],
-      temperature: 0.1,
-      max_tokens: opts.maxTokens,
-      response_format: { type: "json_object" },
-      stream: true,
-    }),
-  })
+  let started = performance.now()
+  let retryWaitMs = 0
+  const isGptOss = /gpt-oss/i.test(opts.model)
+  const requestBody = {
+    model: opts.model,
+    messages: [
+      { role: "system", content: opts.system },
+      { role: "user", content: opts.user },
+    ],
+    temperature: 0.1,
+    max_tokens: opts.maxTokens,
+    response_format: { type: "json_object" },
+    stream: true,
+    // Reasoning models spend completion tokens on hidden thinking; keep it
+    // low so free-tier TPM/OTPM budgets are not burned on internal reasoning.
+    ...(isGptOss ? { reasoning_effort: "low" } : {}),
+  }
 
-  if (!response.ok || !response.body) {
-    const body = await response.text().catch(() => "")
-    throw new Error(`Groq ${response.status}: ${body.slice(0, 400)}`)
+  const maxAttempts = 5
+  let response: Response | null = null
+  let lastErrorText = ""
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    // Measure latency for this attempt only; rate-limit waits are tracked
+    // separately so TTFT reflects real request latency.
+    started = performance.now()
+    response = await fetch(GROQ_CHAT_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${opts.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(requestBody),
+    })
+
+    if (response.ok && response.body) break
+    lastErrorText = await response.text().catch(() => "")
+
+    if (response.status === 429 && attempt < maxAttempts) {
+      const fromBody = lastErrorText.match(/try again in ([0-9.]+)s/i)
+      const retryAfter = Number(response.headers.get("retry-after"))
+      const waitMs =
+        Math.max(
+          fromBody ? Number.parseFloat(fromBody[1]) * 1000 : 0,
+          Number.isFinite(retryAfter) ? retryAfter * 1000 : 0,
+          1000
+        ) + 750
+      console.log(
+        `  [rate limit] ${opts.model} — retrying in ${(waitMs / 1000).toFixed(1)}s (attempt ${attempt + 1}/${maxAttempts})`
+      )
+      retryWaitMs += waitMs
+      await sleep(waitMs)
+      continue
+    }
+    throw new Error(`Groq ${response.status}: ${lastErrorText.slice(0, 400)}`)
+  }
+
+  if (!response || !response.ok || !response.body) {
+    throw new Error(
+      `Groq request failed: ${lastErrorText.slice(0, 400) || "no response body"}`
+    )
   }
 
   const reader = response.body.getReader()
@@ -337,6 +380,7 @@ async function streamGroqChat(opts: {
     content,
     firstTokenMs: firstTokenAt === null ? null : firstTokenAt - started,
     totalMs,
+    retryWaitMs,
     usage:
       usage ??
       (content
@@ -370,7 +414,11 @@ async function resolveGroqModel(
     throw new Error("Groq returned no models. Set GROQ_MODEL explicitly.")
   }
   const preferred =
-    ids.find((id) => /gpt-oss|llama-3\.3|llama-3\.1|qwen|kimi/i.test(id)) ??
+    ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"].find(
+      (id) => ids.includes(id)
+    ) ??
+    ids.find((id) => /gpt-oss|llama-3\.3|llama-3\.1/i.test(id)) ??
+    ids.find((id) => /qwen|kimi/i.test(id)) ??
     ids[0]
   return { model: preferred, available: ids }
 }
@@ -588,6 +636,7 @@ async function main() {
     query: SampleQuery
     ttftMs: number | null
     totalMs: number | null
+    retryWaitMs: number | null
     usage: Usage | null
     usageSource: string
     check: ExtractionCheck | null
@@ -598,6 +647,7 @@ async function main() {
     query: SampleQuery
     ttftMs: number | null
     totalMs: number | null
+    retryWaitMs: number | null
     usage: Usage | null
     usageSource: string
     check: RankingCheck | null
@@ -619,6 +669,7 @@ async function main() {
         query,
         ttftMs: result.firstTokenMs,
         totalMs: result.totalMs,
+        retryWaitMs: result.retryWaitMs,
         usage: result.usage,
         usageSource: result.usageSource,
         check,
@@ -629,6 +680,7 @@ async function main() {
         query,
         ttftMs: null,
         totalMs: null,
+        retryWaitMs: null,
         usage: null,
         usageSource: "n/a",
         check: null,
@@ -656,6 +708,7 @@ async function main() {
         query,
         ttftMs: result.firstTokenMs,
         totalMs: result.totalMs,
+        retryWaitMs: result.retryWaitMs,
         usage: result.usage,
         usageSource: result.usageSource,
         check,
@@ -666,6 +719,7 @@ async function main() {
         query,
         ttftMs: null,
         totalMs: null,
+        retryWaitMs: null,
         usage: null,
         usageSource: "n/a",
         check: null,
@@ -737,11 +791,11 @@ async function main() {
     `JSON valid: ${extractionJsonOk}/${SAMPLE_QUERIES.length} · Schema valid: ${extractionSchemaOk}/${SAMPLE_QUERIES.length} · TTFT (ms): ${extractionTtfts.map((v) => Math.round(v)).join(", ") || "—"}`
   )
   lines.push("")
-  lines.push("| Query | Expect clarify | Needs clarify | TTFT ms | Total ms | Tokens | JSON | Schema | Question / error |")
-  lines.push("|---|---|---|---|---|---|---|---|---|")
+  lines.push("| Query | Expect clarify | Needs clarify | TTFT ms | Total ms | Retry wait ms | Tokens | JSON | Schema | Question / error |")
+  lines.push("|---|---|---|---|---|---|---|---|---|---|")
   for (const run of extractionRuns) {
     lines.push(
-      `| ${run.query.text} | ${run.query.expectClarification} | ${run.check?.needsClarification ?? "—"} | ${fmt(run.ttftMs)} | ${fmt(run.totalMs)} | ${run.usage?.total_tokens ?? "—"} | ${run.check?.jsonValid ?? false} | ${run.check?.schemaValid ?? false} | ${(run.error ?? run.check?.question ?? run.check?.schemaError ?? "").replace(/\|/g, "\\|")} |`
+      `| ${run.query.text} | ${run.query.expectClarification} | ${run.check?.needsClarification ?? "-"} | ${fmt(run.ttftMs)} | ${fmt(run.totalMs)} | ${fmt(run.retryWaitMs)} | ${run.usage?.total_tokens ?? "-"} | ${run.check?.jsonValid ?? false} | ${run.check?.schemaValid ?? false} | ${(run.error ?? run.check?.question ?? run.check?.schemaError ?? "").replace(/\|/g, "\\|")} |`
     )
   }
   lines.push("")
@@ -751,11 +805,11 @@ async function main() {
     `JSON valid: ${rankingJsonOk}/${SAMPLE_QUERIES.length} · IDs valid: ${rankingIdsOk}/${SAMPLE_QUERIES.length} · TTFT (ms): ${rankingTtfts.map((v) => Math.round(v)).join(", ") || "—"}`
   )
   lines.push("")
-  lines.push("| Query | Picked IDs | TTFT ms | Total ms | Tokens | JSON | IDs valid | Error |")
-  lines.push("|---|---|---|---|---|---|---|---|")
+  lines.push("| Query | Picked IDs | TTFT ms | Total ms | Retry wait ms | Tokens | JSON | IDs valid | Error |")
+  lines.push("|---|---|---|---|---|---|---|---|---|")
   for (const run of rankingRuns) {
     lines.push(
-      `| ${run.query.text} | ${(run.check?.productIds ?? []).join(", ") || "—"} | ${fmt(run.ttftMs)} | ${fmt(run.totalMs)} | ${run.usage?.total_tokens ?? "—"} | ${run.check?.jsonValid ?? false} | ${run.check?.idsValid ?? false} | ${(run.error ?? run.check?.error ?? "").replace(/\|/g, "\\|")} |`
+      `| ${run.query.text} | ${(run.check?.productIds ?? []).join(", ") || "-"} | ${fmt(run.ttftMs)} | ${fmt(run.totalMs)} | ${fmt(run.retryWaitMs)} | ${run.usage?.total_tokens ?? "-"} | ${run.check?.jsonValid ?? false} | ${run.check?.idsValid ?? false} | ${(run.error ?? run.check?.error ?? "").replace(/\|/g, "\\|")} |`
     )
   }
   lines.push("")

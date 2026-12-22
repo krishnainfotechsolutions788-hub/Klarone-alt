@@ -13,6 +13,7 @@
   "dependencies": {
     "@klarone/shared": "workspace:*",
     "@medusajs/js-sdk": "2.25.1",
+    "@sentry/nextjs": "11.29.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.94.0",

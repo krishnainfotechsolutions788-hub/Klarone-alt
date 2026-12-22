@@ -39,3 +39,4 @@ yarn-error.log
 medusa-db.sql
 uploads/
 .cache/
+.neon

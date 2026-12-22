@@ -40,7 +40,7 @@ Single index of Klarone's source-of-truth documents: what each owns, its current
 |---|---|---|---|
 | `docs/TECH_STACK.md` | Approved | 0.3 | Approved stack inventory, costs/free-tier limits, decisions D-01…D-13, tech open decisions |
 | `docs/TECH_SPEC.md` | Approved | 0.2 | System context, component ownership, repo layout, environments/deploy flow, data flows, webhook table, ADRs AD-01…AD-10, architecture open decisions |
-| `docs/DATABASE_SCHEMA.md` | Approved | 0.1 | Medusa core usage, custom modules (`refurb`, `search`, `ai`, `access`, `ops`, `platform`), tables, indexes, access, retention, migrations, data open decisions |
+| `docs/DATABASE_SCHEMA.md` | Approved | 0.2 | Medusa core usage, custom modules (`refurb`, `search` as module key `search_custom`, `ai`, `access`, `ops`, `platform`), tables, indexes, access, retention, migrations, data open decisions |
 | `docs/API_SPEC.md` | Approved | 0.1 | Conventions, auth model, Medusa core routes used, custom store/admin routes, AI stream contract, webhooks, error catalogue, rate limits, API open decisions |
 | `docs/AUTHORIZATION_SPEC.md` | Approved | 0.1 | 7 staff roles, 40-key permission catalogue, role→permission matrix, non-staff scopes, enforcement architecture, staff lifecycle, audit log, permission tests |
 | `docs/PAYMENT_SPEC.md` | Approved | 0.1 | Razorpay + COD methods, checkout flow, payment/COD state machines, webhooks/idempotency, refunds matrix, COD remittance/RTO, GST invoice + credit notes, reconciliation, go-live checklist |

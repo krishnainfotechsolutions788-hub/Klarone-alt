@@ -16,6 +16,21 @@ allowBuilds:
 # for everything else.
 minimumReleaseAgeExclude:
   - '@medusajs/*'
+  - '@sentry/browser-utils@11.29.0'
+  - '@sentry/browser@11.29.0'
+  - '@sentry/bundler-plugins@11.29.0'
+  - '@sentry/cloudflare@11.29.0'
+  - '@sentry/core@11.29.0'
+  - '@sentry/feedback@11.29.0'
+  - '@sentry/nextjs@11.29.0'
+  - '@sentry/node@11.29.0'
+  - '@sentry/opentelemetry@11.29.0'
+  - '@sentry/react@11.29.0'
+  - '@sentry/replay-canvas@11.29.0'
+  - '@sentry/replay@11.29.0'
+  - '@sentry/server-runtime-injection@11.29.0'
+  - '@sentry/server-utils@11.29.0'
+  - '@sentry/vercel-edge@11.29.0'
 
 # Medusa's admin bundler resolves @medusajs/* from virtual modules under
 # .medusa/client; pnpm's strict layout hides transitive deps unless hoisted.
