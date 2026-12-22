@@ -1,0 +1,7 @@
+{
+  "name": "@klarone/evals",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline AI/search evaluation assets and spike scripts (not production code)"
+}

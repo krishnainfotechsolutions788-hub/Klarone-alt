@@ -1,0 +1,135 @@
+# Klarone
+
+**Status:** Living
+**Last updated:** 2026-12-22
+
+India-first ecommerce storefront for **refurbished laptops**, built around a **launch-blocking AI laptop-recommendation agent** that helps buyers who don't know hardware jargon choose by use case (college, gaming, office, editing, lightweight) from real, in-stock inventory.
+
+## Current phase
+
+- **Phase 0 complete:** all 13 content specs are `Status: Approved` (owner sign-off 2026-12-22).
+- **Phase 1 in progress:** monorepo scaffold, walking skeleton (Next.js storefront + Medusa v2 backend + shared contracts + CI), AI spike script written.
+- **Pending external setup (needs owner):** Neon dev/staging branches, Vercel + Railway/Fly projects, Cloudflare R2 bucket, GitHub remote + branch protection, Groq key for the AI spike, domain decision.
+
+## Approved stack (summary)
+
+| Area | Choice |
+|---|---|
+| Storefront | Next.js App Router + TypeScript + Tailwind + shadcn/ui (Vercel Pro, Mumbai) |
+| Commerce backend + admin | Medusa v2 (Node/TS) on Railway or Fly.io (Mumbai/Singapore) |
+| Database | Neon Postgres (`tsvector` + `pg_trgm` + `pgvector` hybrid search) |
+| Payments | Razorpay (UPI, cards, netbanking) + custom COD workflow; GST-inclusive INR pricing |
+| Logistics | Shiprocket (serviceability, labels, tracking, COD remittance) |
+| AI | Vercel AI SDK + Groq free tier (dev + month 1); deterministic SQL filter/rank base path; paid provider after month 1 (open decision) |
+| Email | Resend (email-only; no SMS — courier handles delivery OTP) |
+| Media | Cloudflare R2 (`cdn.klarone.in`) |
+| Cache / rate limits | Upstash Redis |
+| Auth | Medusa built-in (email/password + Google); staff via Cloudflare Access + Medusa admin auth + 7-role server-side RBAC |
+| Observability | Sentry + Better Stack + GA4 + PostHog |
+| CI/CD | GitHub Actions; protected `main` → staging auto-deploy → manual promote to production |
+
+Full details, costs, free-tier limits, and rationale: `docs/TECH_STACK.md` and `docs/TECH_SPEC.md`.
+
+## Principles
+
+- **Noob-friendly first:** navigation, filters, product pages, and AI prompts lead with plain-language use cases; technical specs stay available with "what this means for you" explanations (FR-007).
+- **Discovery-first AI:** a budget alone doesn't trigger a recommendation — the agent asks 1–2 plain-language questions (hard cap 3 per session) with a "Skip" option, then recommends top 3 from ≤ 20 in-stock SQL-filtered candidates (FR-008, FR-011).
+- **Zero hallucination by design:** cards render from DB rows, never from LLM text; the LLM has no tools and never touches the database (FR-013, BR-007).
+- **Launch-blocking AI eval gate:** ≥ 90% hard-constraint satisfaction, 0 hallucinations, ≥ 80% human usefulness, deterministic fallback verified with LLM disabled, p95 first token < ~6 s (FR-018).
+- **Trust-first design:** Wellina-inspired editorial look adapted with honest Klarone content — no fake reviews, press, badges, or stats.
+- **Staging-first delivery:** every change verified on staging (test keys, noindex, Neon staging branch) before production promotion.
+
+## Documentation map
+
+Start with `docs/DOCUMENT_REGISTRY.md` — it indexes every doc, its status, ownership, and cross-doc open decisions.
+
+| Area | Docs |
+|---|---|
+| Product | `docs/PRD.md`, `docs/USER_FLOWS.md`, `docs/UI_UX_SPEC.md` |
+| Architecture & data | `docs/TECH_STACK.md`, `docs/TECH_SPEC.md`, `docs/DATABASE_SCHEMA.md`, `docs/API_SPEC.md` |
+| Feature specs | `docs/AI_SPEC.md`, `docs/PAYMENT_SPEC.md`, `docs/SEARCH_SPEC.md`, `docs/AUTHORIZATION_SPEC.md` |
+| Delivery | `docs/IMPLEMENTATION_PLAN.md`, `docs/TEST_PLAN.md` |
+| Living | `docs/STATE.md`, `docs/CHANGELOG.md`, `docs/DOCUMENT_REGISTRY.md`, `AI_WORKFLOW.md`, `RULES.md`, `evals/README.md` |
+
+## Repository layout
+
+```
+apps/storefront     Next.js 16 App Router storefront + /api/ai/chat orchestrator (Phase 5)
+apps/backend        Medusa v2 backend, worker, custom modules (refurb, search, ai, access, ops, platform), admin extensions
+packages/shared     Zod schemas, types, shared constants (@klarone/shared)
+evals/              AI/search eval datasets, prompts, runners + Phase 1 spike script (evals/spike)
+docs/               Source-of-truth documentation
+.github/workflows   CI pipeline (lint, typecheck, test, build)
+```
+
+Monorepo with pnpm workspaces confirmed at Phase 1 scaffold (OD-X01 resolved).
+
+## Getting started (Phase 1)
+
+Prerequisites: Node 24 (≥ 22; `cn` and pnpm 12 need Node 22+), pnpm 12 via Corepack (`corepack enable`).
+
+```bash
+pnpm install
+pnpm --filter @klarone/shared build
+```
+
+### Storefront
+
+```bash
+cp apps/storefront/.env.example apps/storefront/.env.local   # then fill in values
+pnpm dev:storefront            # http://localhost:3000, health at /api/health
+```
+
+Without `MEDUSA_BACKEND_URL` / `MEDUSA_PUBLISHABLE_KEY` the home page renders an honest "backend not connected" state.
+
+### Backend (Medusa v2)
+
+Requires a Postgres database (Neon dev branch; Docker is not assumed on this machine).
+
+```bash
+cp apps/backend/.env.example apps/backend/.env   # set DATABASE_URL, JWT_SECRET, COOKIE_SECRET
+pnpm --filter @klarone/backend db:migrate        # once a database is connected
+pnpm dev:backend                                 # http://localhost:9000, health at /health, admin at /app
+```
+
+The six custom modules are registered in `apps/backend/medusa-config.ts` but empty in Phase 1; their models/migrations land with the owning phase (`apps/backend/src/modules/README.md`).
+
+### AI spike (Phase 1)
+
+```bash
+cp .env.example .env     # set GROQ_API_KEY (optional: GEMINI_API_KEY)
+pnpm spike:ai            # writes evals/spike/results/spike-<timestamp>.{json,md}
+```
+
+Measures structured-output reliability, first-token latency, and token usage for the draft extraction + ranking prompts on 6 sample queries; informs OD-AI01/OD-AI02/OD-AI07 and tests an embedding candidate for OD-T02.
+
+### Checks
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+## Environments and domains (planned)
+
+| Environment | URLs |
+|---|---|
+| Production | `klarone.in` / `www.klarone.in`, `api.klarone.in`, `admin.klarone.in` (Cloudflare Access), `cdn.klarone.in` |
+| Staging | `staging.klarone.in`, `api.staging.klarone.in`, `admin.staging.klarone.in` (noindex, test keys, private admin) |
+
+Final domain/brand is an open decision (`PRD.md` OD-006 / `TECH_STACK.md` OD-T07).
+
+## Working rules (short version)
+
+- Docs are the source of truth; update the owning doc when behaviour changes.
+- Never commit secrets, keys, or customer PII; mark unknowns `TBD` with an open-decision ID.
+- Never install skills globally — project-local only, at the start of the phase that needs them (`AI_WORKFLOW.md`).
+- Promote only through staging; never edit production data directly.
+
+See `RULES.md` and `AI_WORKFLOW.md` for the full rules.
+
+## Market
+
+India — INR, GST-inclusive pricing, GST invoices (HSN 8471), UPI/cards/netbanking via Razorpay, Cash on Delivery where eligible.

@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+.medusa/
+.turbo/
+*.tsbuildinfo
+
+# Environment files (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# Test / tooling artifacts
+coverage/
+playwright-report/
+test-results/
+.vitest/
+eslintcache
+
+# Eval artifacts (datasets are committed; run outputs are not)
+evals/**/results/
+
+# Local / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log
+medusa-db.sql
+uploads/
+.cache/

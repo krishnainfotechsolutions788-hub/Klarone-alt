@@ -1,0 +1,23 @@
+packages:
+  - apps/*
+  - packages/*
+
+allowBuilds:
+  '@medusajs/telemetry': true
+  '@swc/core': true
+  esbuild: true
+  msgpackr-extract: true
+  protobufjs: true
+  sharp: true
+  unrs-resolver: true
+
+# pnpm 12 supply-chain policy: first-party @medusajs packages release in lockstep
+# and the latest patch can be < 24h old; allow the Medusa scope, keep the policy
+# for everything else.
+minimumReleaseAgeExclude:
+  - '@medusajs/*'
+
+# Medusa's admin bundler resolves @medusajs/* from virtual modules under
+# .medusa/client; pnpm's strict layout hides transitive deps unless hoisted.
+publicHoistPattern:
+  - '*@medusajs*'

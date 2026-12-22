@@ -1,0 +1,39 @@
+{
+  "name": "@klarone/backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Klarone Medusa v2 backend (API, worker, custom modules, admin extensions)",
+  "scripts": {
+    "dev": "medusa develop",
+    "build": "medusa build",
+    "start": "medusa start",
+    "predeploy": "medusa db:migrate",
+    "db:migrate": "medusa db:migrate",
+    "seed": "medusa exec ./src/scripts/seed.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node -e \"console.log('No backend tests yet (Phase 1 scaffold)')\""
+  },
+  "dependencies": {
+    "@klarone/shared": "workspace:*",
+    "@medusajs/admin-sdk": "2.25.1",
+    "@medusajs/cli": "2.25.1",
+    "@medusajs/dashboard": "2.25.1",
+    "@medusajs/framework": "2.25.1",
+    "@medusajs/medusa": "2.25.1"
+  },
+  "devDependencies": {
+    "@swc/core": "^1.7.28",
+    "@types/node": "^20.12.11",
+    "@types/react": "^18.3.2",
+    "@types/react-dom": "^18.2.25",
+    "prop-types": "^15.8.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.6.2",
+    "vite": "^5.4.14"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
