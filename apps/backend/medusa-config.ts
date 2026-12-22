@@ -2,6 +2,44 @@ import { loadEnv, defineConfig } from "@medusajs/framework/utils"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
+// Cloudflare R2 file storage (Phase 1). Registered only when all R2 values are
+// present; otherwise Medusa keeps the default local file provider for dev/CI.
+// R2 does not support S3 ACLs, so `acl: false` is required.
+const s3PublicUrl = (
+  process.env.S3_PUBLIC_URL ||
+  process.env.S3_FILE_URL ||
+  ""
+).replace(/\/+$/, "")
+
+const s3FileModule =
+  process.env.S3_BUCKET &&
+  process.env.S3_ENDPOINT &&
+  process.env.S3_ACCESS_KEY_ID &&
+  process.env.S3_SECRET_ACCESS_KEY &&
+  s3PublicUrl
+    ? {
+        resolve: "@medusajs/medusa/file",
+        options: {
+          providers: [
+            {
+              resolve: "@medusajs/medusa/file-s3",
+              id: "s3",
+              options: {
+                file_url: s3PublicUrl,
+                access_key_id: process.env.S3_ACCESS_KEY_ID,
+                secret_access_key: process.env.S3_SECRET_ACCESS_KEY,
+                region: process.env.S3_REGION || "auto",
+                bucket: process.env.S3_BUCKET,
+                endpoint: process.env.S3_ENDPOINT,
+                prefix: process.env.S3_PREFIX || undefined,
+                acl: false as const,
+              },
+            },
+          ],
+        },
+      }
+    : null
+
 module.exports = defineConfig({
   projectConfig: {
     databaseUrl: process.env.DATABASE_URL,
@@ -35,5 +73,6 @@ module.exports = defineConfig({
     { resolve: "./src/modules/access" },
     { resolve: "./src/modules/ops" },
     { resolve: "./src/modules/platform" },
+    ...(s3FileModule ? [s3FileModule] : []),
   ],
 })
