@@ -8,8 +8,9 @@ India-first ecommerce storefront for **refurbished laptops**, built around a **l
 ## Current phase
 
 - **Phase 0 complete:** all 13 content specs are `Status: Approved` (owner sign-off 2026-12-22).
-- **Phase 1 in progress:** monorepo scaffold, walking skeleton (Next.js storefront + Medusa v2 backend + shared contracts + CI), AI spike script written.
-- **Pending external setup (needs owner):** Neon dev/staging branches, Vercel + Railway/Fly projects, Cloudflare R2 bucket, GitHub remote + branch protection, Groq key for the AI spike, domain decision.
+- **Phase 1 local build complete** (walking skeleton + AI spike + Neon dev, Sentry, Upstash Redis wired); local-first per owner direction.
+- **Deferred until local build is done:** Vercel, backend hosting deploy, domain/DNS, branch rules, Better Stack, staging/production envs. Checklist: `docs/STATE.md` → "Deferred checklist". Cloudflare R2 needs a card; no-card alternatives are Backblaze B2 / Supabase Storage, and local file storage is used meanwhile.
+- **Phase 2 (catalog & browse) can start locally** — no external services from the deferred checklist are required.
 
 ## Approved stack (summary)
 

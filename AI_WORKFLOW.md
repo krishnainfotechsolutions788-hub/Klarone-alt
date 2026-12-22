@@ -50,6 +50,8 @@ An AI coding agent working on Klarone. Follow these steps at the start of every 
 | `frontend-design` (`anthropics/skills`) | Visual design quality for Wellina-inspired storefront | Phase 2 | Planned |
 | `review-animations` (`emilkowalski/skills`) | Review motion/micro-interactions against `UI_UX_SPEC.md` | Phase 2 | Planned |
 | `agent-browser` (`vercel-labs/agent-browser`) | Agent-driven browser verification (storefront, checkout, admin) | Phase 1 (testing) | Installed 2026-12-22 (`.agents/skills/agent-browser`) |
+| `upstash-redis-js` (`upstash/skills`) | Upstash Redis SDK usage (REST client, caching, Node/serverless patterns) | Phase 1 | Installed 2026-12-22 (`.agents/skills/upstash-redis-js`) |
+| `upstash-ratelimit-js` (`upstash/skills`) | Upstash rate-limiting algorithms and keying guidance | Phase 1 (used from Phase 3+) | Installed 2026-12-22 (`.agents/skills/upstash-ratelimit-js`) |
 | `supabase-postgres-best-practices` (`supabase/agent-skills`) | Postgres query/index guidance (applies to Neon) | Phase 3 (search/schema) | Planned |
 | `skill-creator` (`anthropics/skills`) | Author a Klarone-specific skill later if a repeated workflow emerges | Phase 5+ (optional) | Planned |
 | Medusa v2 skill | Medusa modules/workflows/custom routes guidance | Phase 1 | Not installed — skills.sh check 2026-12-22 found no official Medusa v2 skill (only unrelated `medusa-security/medusa-skill`); use official Medusa docs; revisit Phase 2 |
