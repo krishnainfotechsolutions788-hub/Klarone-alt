@@ -36,6 +36,7 @@
 | 2026-12-22 | 0.2 | `DATABASE_SCHEMA.md` v0.2: custom Klarone search module registers under Medusa key `search_custom` (`search` reserved by built-in Search Module); registry updated; `apps/backend/src/modules/search/index.ts` + modules README updated after Neon migration collision |
 | 2026-12-22 | 0.1 | Neon dev wiring: project branches `production`/`dev`/`staging` created; repo linked to `dev` (`.neon` gitignored); Medusa core migrations applied to Neon `dev`; local `.env` files populated (gitignored) |
 | 2026-12-22 | 0.1 | Sentry wiring: projects `klarone-storefront` + `klarone-backend`; Next.js SDK (`instrumentation-client.ts`, `instrumentation.ts`, server/edge configs, `global-error.tsx`, `withSentryConfig`) and backend `@sentry/node` + OTel (`instrumentation.ts`, API error handler); env examples updated; test errors verified in both projects; local walking-skeleton product + publishable key verified storefront → local Medusa read path |
+| 2026-12-22 | 0.1 | GitHub remote connected (`origin` = `krishnainfotechsolutions788-hub/Klarone-alt`), existing `main` history pushed at `1243293`; CI triggered. Owner constraint recorded: keep backend hosting at $0 until first customers (Railway Free recommended for staging; upgrade before real orders). |
 
 ## Future entries
 - Implement AI recommender v1.

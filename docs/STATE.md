@@ -5,9 +5,9 @@
 
 ## Current reality
 - Documentation phase complete: all 13 content specs are `Status: Approved` (owner sign-off 2026-12-22). Living docs: README, RULES, AI_WORKFLOW, DOCUMENT_REGISTRY, STATE, CHANGELOG, `evals/README.md`.
-- Phase 1 (foundation / walking skeleton + AI spike script): local scaffold complete and verified; local-first external wiring done for Groq AI spike, Neon dev/staging branches, and Sentry (SDK + test events). Hosting, Vercel, R2, Better Stack, Upstash, GitHub remote, and domain/DNS remain pending owner inputs; GitHub/Vercel/domain were deferred by the owner to the next day.
-- Repo root: `D:\Contribution\Klarone3`; git repo on `main` with local commit(s), no remote yet.
-- Branch structure planned: protected `main` → staging auto-deploy → manual promote to production.
+- Phase 1 (foundation / walking skeleton + AI spike script): local scaffold complete and verified; local-first external wiring done for Groq AI spike, Neon dev/staging branches, and Sentry (SDK + test events). GitHub remote is connected and `main` is pushed. Hosting, Vercel, R2, Better Stack, Upstash, and domain/DNS remain pending owner inputs; owner constraint is to keep backend hosting at $0 until first customers (Railway Free recommended for pre-customer staging).
+- Repo root: `D:\Contribution\Klarone3`; git repo on `main`, remote `origin` = `https://github.com/krishnainfotechsolutions788-hub/Klarone-alt.git` (repo is currently public; `main` pushed at `1243293`).
+- Branch structure planned: protected `main` → staging auto-deploy → manual promote to production. Branch protection is pending an org admin (current GitHub account has WRITE permission, not admin).
 
 ## What exists
 - Documentation set (19 core files + `evals/README.md`) — all content specs Approved; `TECH_SPEC.md` v0.2 (OD-X01 resolved).
@@ -23,12 +23,14 @@
 - Verified locally: `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (9 tests: shared 6, storefront 3), `pnpm build` (shared + storefront + backend admin); `pnpm spike:ai` fails with a clear message when `GROQ_API_KEY` is unset and succeeds with `openai/gpt-oss-120b`; backend `/health` returns 200 against Neon `dev`; storefront `/api/health` reports `medusaConfigured: true` and `/` renders the walking-skeleton product from local Medusa.
 
 ## In progress
-- Phase 1 external setup (partially done; remaining items blocked on owner inputs/decisions): backend host choice + deploy (Railway vs Fly.io vs Render; OD-X07 / OD-T06), Vercel staging project + noindex domain, Cloudflare R2 bucket + S3 creds, Better Stack, Upstash Redis, GitHub remote + branch protection, and staging/production env files. GitHub/Vercel/domain work was deferred by the owner.
+- Phase 1 external setup (partially done; remaining items blocked on owner inputs/decisions): backend host choice + deploy (owner wants $0 until first customers; Railway Free recommended for staging, then Hobby or Fly.io when real orders begin; OD-X07 / OD-T06), Vercel staging project + noindex domain, Cloudflare R2 bucket + S3 creds, Better Stack, Upstash Redis, and staging/production env files. Branch protection needs a repo admin.
+- GitHub Actions CI is queued/running on the pushed `main` commit (`1243293`).
 - First custom-module migration deferred until models exist in the owning phases (Neon `dev` is migrated for Medusa core; empty custom modules have no models to migrate yet).
 - Open decision inputs from the AI spike are recorded in `docs/STATE.md`/report only; OD-AI01, OD-AI02, OD-AI07, and OD-T02 stay open until eval-gate data and an embedding-provider check exist.
 
 ## Blockers / risks
-- Owner inputs needed: backend host decision (OD-X07 / OD-T06) + credentials; staging domain (OD-006 / OD-T07); R2 bucket + credentials; GitHub remote/org + branch protection; Vercel; Better Stack; Upstash; optional `GEMINI_API_KEY` for the embedding candidate. `SENTRY_AUTH_TOKEN` is also needed for Sentry source-map uploads (local Sentry CLI OAuth token is user-level, not an app secret).
+- Owner inputs needed: Railway (or other free-host) account/token; staging domain (OD-006 / OD-T07); R2 bucket + credentials; Vercel; Better Stack; Upstash; optional `GEMINI_API_KEY` for the embedding candidate. `SENTRY_AUTH_TOKEN` is also needed for Sentry source-map uploads (local Sentry CLI OAuth token is user-level, not an app secret). Branch protection needs an org admin.
+- Free backend hosting caveat: Railway Free has 1 vCPU / 0.5 GB per service, no custom domains, and services sleep after 5–10 min without outbound traffic. Fine for staging/demo, but not reliable for live payments/webhooks/AI streaming; upgrade to Hobby ($5/mo) or switch to Fly.io before taking real orders. Fly.io Free requires a card for the $5/month usage allowance and can bill overage; Render Free spins down after 15 min and has no free background workers.
 - Local machine DNS caveat: the configured resolver returns "Query refused" for `*.aws.neon.tech`, so Node `pg`/Medusa need a temporary preload workaround (`%TEMP%\neon-dns-preload.cjs` resolving `*.neon.tech` via `1.1.1.1`) or a local DNS change to 1.1.1.1/8.8.8.8. Not committed; Neon CLI/API works without it.
 - Backend Sentry error handler currently captures Medusa 4xx validation errors (e.g., missing publishable key) as Sentry issues; consider filtering expected client errors during observability hardening.
 - Groq free-tier limits during launch month; spike saw OTPM 429s and ~6.75 s retry waits, so eval runs should budget for retries.
@@ -38,8 +40,8 @@
 - Domain/legal entity/GSTIN TBD.
 
 ## Next steps
-1. Owner decides backend host (Railway/Fly.io/Render) and supplies remaining credentials (R2, Better Stack, Upstash, Vercel, GitHub, domain); create staging/production env files from the examples.
-2. Deploy Phase 1 walking skeleton to staging (Neon `staging` branch + backend host + R2 + Vercel staging + observability), verify Phase 1 exit criteria, and push repo to GitHub with protected `main`.
+1. Owner creates free accounts/tokens using the handover steps (Railway Free, R2, Upstash, Better Stack, Vercel, optional Sentry auth token / Gemini key); create staging/production env files from the examples.
+2. Deploy Phase 1 walking skeleton to staging (Neon `staging` branch + Railway Free backend in shared worker mode + R2 + Vercel staging + observability); verify Phase 1 exit criteria; ask a repo admin to protect `main`.
 3. Start Phase 2 — catalog & browse (`docs/IMPLEMENTATION_PLAN.md`); replace the seed stub with India-first seed data and resolve remaining open decisions as phases require.
 
 ---
