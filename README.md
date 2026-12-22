@@ -8,8 +8,8 @@ India-first ecommerce storefront for **refurbished laptops**, built around a **l
 ## Current phase
 
 - **Phase 0 complete:** all 13 content specs are `Status: Approved` (owner sign-off 2026-12-22).
-- **Phase 1 local build complete** (walking skeleton + AI spike + Neon dev, Sentry, Upstash Redis wired); local-first per owner direction.
-- **Deferred until local build is done:** Vercel, backend hosting deploy, domain/DNS, branch rules, Better Stack, staging/production envs. Checklist: `docs/STATE.md` → "Deferred checklist". Cloudflare R2 needs a card; no-card alternatives are Backblaze B2 / Supabase Storage, and local file storage is used meanwhile.
+- **Phase 1 local build complete** (walking skeleton + AI spike + Neon dev, Sentry, Upstash Redis, and Cloudflare R2 product-image storage wired and verified); local-first per owner direction.
+- **Deferred until local build is done:** Vercel, backend hosting deploy, domain/DNS, branch rules, Better Stack, staging/production envs. Checklist: `docs/STATE.md` → "Deferred checklist". R2 uses its `r2.dev` public URL for local/staging; the `cdn.klarone.in` custom domain comes with the domain/DNS work.
 - **Phase 2 (catalog & browse) can start locally** — no external services from the deferred checklist are required.
 
 ## Approved stack (summary)
@@ -94,6 +94,12 @@ pnpm dev:backend                                 # http://localhost:9000, health
 ```
 
 The six custom modules are registered in `apps/backend/medusa-config.ts` but empty in Phase 1; their models/migrations land with the owning phase (`apps/backend/src/modules/README.md`).
+
+Cloudflare R2 product-image storage activates automatically when the `S3_*` values are complete in `apps/backend/.env` (otherwise Medusa uses local file storage). Verify the active provider end-to-end:
+
+```bash
+pnpm --filter @klarone/backend check:storage   # upload → public URL GET → delete
+```
 
 ### AI spike (Phase 1)
 
