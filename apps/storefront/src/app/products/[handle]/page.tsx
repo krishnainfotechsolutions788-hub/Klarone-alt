@@ -29,6 +29,7 @@ import {
   CheckCircle,
   ArrowRight,
   Heart,
+  type LucideIcon,
 } from "lucide-react";
 
 interface ProductPageProps {
@@ -67,7 +68,7 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
 interface SpecItem {
   key: keyof CatalogSpecs | "ports";
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: LucideIcon;
   format?: (v: unknown) => string;
   isArray?: boolean;
 }
@@ -111,7 +112,7 @@ const SPEC_GROUPS: { title: string; items: SpecItem[] }[] = [
   },
 ];
 
-const CHECKLIST_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+const CHECKLIST_ICONS: Record<string, LucideIcon> = {
   "Power-on & boot": CheckCircle,
   "Display & dead pixels": Monitor,
   "Keyboard & trackpad": MousePointer,
