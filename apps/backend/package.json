@@ -11,6 +11,9 @@
     "db:migrate": "medusa db:migrate",
     "seed": "medusa exec ./src/scripts/seed.ts",
     "import:catalog": "medusa exec ./src/scripts/import-catalog.ts",
+    "search:reindex": "medusa exec ./src/scripts/search-reindex.ts",
+    "search:seed-synonyms": "medusa exec ./src/scripts/search-seed-synonyms.ts",
+    "search:eval": "medusa exec ../../evals/search/run.ts",
     "check:storage": "medusa exec ./src/scripts/storage-check.ts",
     "typecheck": "tsc --noEmit",
     "test": "node -e \"console.log('No backend tests yet (Phase 1 scaffold)')\""

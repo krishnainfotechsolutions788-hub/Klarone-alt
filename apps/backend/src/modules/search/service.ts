@@ -1,10 +1,14 @@
-import { MedusaService } from "@medusajs/framework/utils"
+import { MedusaService } from "@medusajs/framework/utils";
+import { SearchDocument, SearchSynonym } from "./models";
 
 /**
  * Search module (`DATABASE_SCHEMA.md` §5.2).
- * Empty in Phase 1. Models and migrations for `search_document`,
- * `search_synonym`, and `search_log` land in Phase 3.
+ * Registers `search_document` and `search_synonym`; `search_log` is written
+ * with raw SQL (bigint identity PK, not a Medusa DML model).
  */
-class SearchModuleService extends MedusaService({}) {}
+class SearchModuleService extends MedusaService({
+  SearchDocument,
+  SearchSynonym,
+}) {}
 
-export default SearchModuleService
+export default SearchModuleService;

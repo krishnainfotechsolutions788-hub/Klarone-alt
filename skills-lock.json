@@ -21,6 +21,13 @@
       "source": "emilkowalski/skills",
       "sourceType": "github"
     },
+    "supabase-postgres-best-practices": {
+      "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+      "computedHash": "3eb972c2d7c818e544e35cc33ea8d7147d4d78ae08142ef40037b0fbac7a2505",
+      "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
+      "source": "supabase/agent-skills",
+      "sourceType": "github"
+    },
     "upstash-ratelimit-js": {
       "commit": "4fcdc7236fc3ca415bcf5e6e7e7aac0623147048",
       "computedHash": "a61d76ac23583c1a8cac126d1acbff42c602547c66071aa78f3e2a8313658099",

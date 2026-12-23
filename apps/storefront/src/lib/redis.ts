@@ -1,6 +1,8 @@
 import { Redis } from "@upstash/redis";
+import { Ratelimit } from "@upstash/ratelimit";
 
 let client: Redis | null = null;
+let rateLimiter: Ratelimit | null = null;
 
 /**
  * Upstash Redis (REST) connection helpers.
@@ -32,3 +34,26 @@ export function getRedis(): Redis | null {
 
   return client;
 }
+
+/**
+ * Returns a fixed-window rate limiter (60 requests/minute per key)
+ * or `null` when Redis is not configured.
+ */
+export function getRateLimiter(): Ratelimit | null {
+  if (!isRedisConfigured()) {
+    return null;
+  }
+
+  if (!rateLimiter) {
+    rateLimiter = new Ratelimit({
+      redis: getRedis()!,
+      limiter: Ratelimit.fixedWindow(60, "1 m"),
+      analytics: true,
+    });
+  }
+
+  return rateLimiter;
+}
+
+/** Rate-limiter instance used by `/api/search/suggest` and other public endpoints. */
+export const ratelimit = getRateLimiter();
