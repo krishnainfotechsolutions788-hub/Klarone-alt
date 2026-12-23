@@ -1,10 +1,20 @@
-import { MedusaService } from "@medusajs/framework/utils"
+import { MedusaService } from "@medusajs/framework/utils";
+import {
+  RefurbGrade,
+  RefurbProductProfile,
+  RefurbVariantProfile,
+} from "./models";
 
 /**
  * Refurb catalog module (`DATABASE_SCHEMA.md` §5.1).
- * Empty in Phase 1. Models and migrations for `refurb_grade`,
- * `refurb_product_profile`, and `refurb_variant_profile` land in Phase 2.
+ * Adds the three custom tables and MedusaService CRUD helpers
+ * (`listRefurbGrades`, `createRefurbProductProfiles`,
+ * `updateRefurbVariantProfiles`, ...).
  */
-class RefurbModuleService extends MedusaService({}) {}
+class RefurbModuleService extends MedusaService({
+  RefurbGrade,
+  RefurbProductProfile,
+  RefurbVariantProfile,
+}) {}
 
-export default RefurbModuleService
+export default RefurbModuleService;

@@ -1,10 +1,14 @@
-import { MedusaService } from "@medusajs/framework/utils"
+import { MedusaService } from "@medusajs/framework/utils";
+import { ImportJob, ImportRowError } from "./models";
 
 /**
- * Platform/integration module (`DATABASE_SCHEMA.md` §5.6).
- * Empty in Phase 1. Models and migrations for webhook events, import jobs,
- * and document sequences land as those integrations are built.
+ * Platform module (`DATABASE_SCHEMA.md` §5.7). Phase 2 adds import jobs and row
+ * errors (`import_job`, `import_row_error`); webhook events and document
+ * sequences are added by Phases 4 and 6.
  */
-class PlatformModuleService extends MedusaService({}) {}
+class PlatformModuleService extends MedusaService({
+  ImportJob,
+  ImportRowError,
+}) {}
 
-export default PlatformModuleService
+export default PlatformModuleService;

@@ -1,7 +1,7 @@
 # Klarone
 
 **Status:** Living
-**Last updated:** 2026-12-22
+**Last updated:** 2026-12-23
 
 India-first ecommerce storefront for **refurbished laptops**, built around a **launch-blocking AI laptop-recommendation agent** that helps buyers who don't know hardware jargon choose by use case (college, gaming, office, editing, lightweight) from real, in-stock inventory.
 
@@ -9,15 +9,16 @@ India-first ecommerce storefront for **refurbished laptops**, built around a **l
 
 - **Phase 0 complete:** all 13 content specs are `Status: Approved` (owner sign-off 2026-12-22).
 - **Phase 1 local build complete** (walking skeleton + AI spike + Neon dev, Sentry, Upstash Redis, and Cloudflare R2 product-image storage wired and verified); local-first per owner direction.
+- **Phase 2 local build complete** (catalog & browse): 28 seeded refurbished laptops / 30 variants + 8 CSV-imported products (36 in stock catalog after import), 3 grades, 7 collections, internal catalog routes, CSV import verification (10 rows → 8 valid + 2 intentional errors with report), use-case-first home, `/laptops` PLP with filters/sort/pagination/mobile sheet, collection pages, PDP with gallery/JSON-LD/compare, `/compare`, `/recommend` placeholder, SEO baseline + `/api/revalidate`.
 - **Deferred until local build is done:** Vercel, backend hosting deploy, domain/DNS, branch rules, Better Stack, staging/production envs. Checklist: `docs/STATE.md` → "Deferred checklist". R2 uses its `r2.dev` public URL for local/staging; the `cdn.klarone.in` custom domain comes with the domain/DNS work.
-- **Phase 2 (catalog & browse) can start locally** — no external services from the deferred checklist are required.
+- **Phase 3 (search & enrichment) is next locally** — no external services from the deferred checklist are required.
 
 ## Approved stack (summary)
 
 | Area | Choice |
 |---|---|
 | Storefront | Next.js App Router + TypeScript + Tailwind + shadcn/ui (Vercel Pro, Mumbai) |
-| Commerce backend + admin | Medusa v2 (Node/TS) on Railway or Fly.io (Mumbai/Singapore) |
+| Commerce backend + admin | Medusa v2 (Node/TS) on Render Free (Singapore) first staging host; Railway Free fallback (Mumbai/Singapore) |
 | Database | Neon Postgres (`tsvector` + `pg_trgm` + `pgvector` hybrid search) |
 | Payments | Razorpay (UPI, cards, netbanking) + custom COD workflow; GST-inclusive INR pricing |
 | Logistics | Shiprocket (serviceability, labels, tracking, COD remittance) |
@@ -65,7 +66,7 @@ docs/               Source-of-truth documentation
 
 Monorepo with pnpm workspaces confirmed at Phase 1 scaffold (OD-X01 resolved).
 
-## Getting started (Phase 1)
+## Getting started (local)
 
 Prerequisites: Node 24 (≥ 22; `cn` and pnpm 12 need Node 22+), pnpm 12 via Corepack (`corepack enable`).
 
@@ -81,19 +82,23 @@ cp apps/storefront/.env.example apps/storefront/.env.local   # then fill in valu
 pnpm dev:storefront            # http://localhost:3000, health at /api/health
 ```
 
-Without `MEDUSA_BACKEND_URL` / `MEDUSA_PUBLISHABLE_KEY` the home page renders an honest "backend not connected" state.
+Set `MEDUSA_BACKEND_URL`, `MEDUSA_PUBLISHABLE_KEY`, and `KLARONE_INTERNAL_KEY` in `apps/storefront/.env.local` (see `.env.example`); without them the server-side catalog fetch throws at request time.
 
 ### Backend (Medusa v2)
 
 Requires a Postgres database (Neon dev branch; Docker is not assumed on this machine).
 
 ```bash
-cp apps/backend/.env.example apps/backend/.env   # set DATABASE_URL, JWT_SECRET, COOKIE_SECRET
-pnpm --filter @klarone/backend db:migrate        # once a database is connected
+cp apps/backend/.env.example apps/backend/.env   # set DATABASE_URL, JWT_SECRET, COOKIE_SECRET, KLARONE_INTERNAL_KEY
+pnpm --filter @klarone/backend db:migrate        # core + custom module migrations
+pnpm --filter @klarone/backend seed              # 28 products / 30 variants + R2 images (idempotent)
+pnpm --filter @klarone/backend import:catalog    # CSV validation report + import (10 rows, 2 intentional errors)
 pnpm dev:backend                                 # http://localhost:9000, health at /health, admin at /app
 ```
 
-The six custom modules are registered in `apps/backend/medusa-config.ts` but empty in Phase 1; their models/migrations land with the owning phase (`apps/backend/src/modules/README.md`).
+The six custom modules are registered in `apps/backend/medusa-config.ts`; Phase 2 added models/migrations for `refurb` (`refurb_grade`, `refurb_product_profile`, `refurb_variant_profile`) and `platform` (`import_job`, `import_row_error`). Other modules gain models in their owning phases (`apps/backend/src/modules/README.md`). On Windows machines where the local DNS resolver refuses `*.aws.neon.tech`, run Medusa commands with the temporary preload noted in `docs/STATE.md`.
+
+Internal catalog routes `GET /store/refurb/products` and `GET /store/refurb/products/:handle` require the `x-klarone-internal-key` header (`KLARONE_INTERNAL_KEY`); the storefront server calls them with money in integer paise. `POST /api/revalidate` requires `x-klarone-revalidate-secret` (`REVALIDATE_SECRET`) and body `{ "tags": ["catalog"], "paths": ["/laptops"] }`.
 
 Cloudflare R2 product-image storage activates automatically when the `S3_*` values are complete in `apps/backend/.env` (otherwise Medusa uses local file storage). Verify the active provider end-to-end:
 

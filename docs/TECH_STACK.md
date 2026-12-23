@@ -25,7 +25,7 @@
 **Cache / rate limiting:** Upstash Redis.
 **Email:** Resend (transactional only; no SMS at MVP).
 **Logistics:** Shiprocket (pincode serviceability, labels, pickup, tracking, COD remittance).
-**Hosting:** Vercel Pro (storefront, Mumbai `bom1`) + Railway or Fly.io (Medusa API + worker, Mumbai/Singapore) + Cloudflare DNS.
+**Hosting:** Vercel Pro (storefront, Mumbai `bom1`) + Render Free (Medusa API + worker, Singapore; Railway Free fallback) + Cloudflare DNS.
 **Analytics / monitoring:** GA4 + PostHog; Sentry + Better Stack; GitHub Actions CI/CD.
 **Market:** India (INR, GST, UPI/cards/netbanking, COD).
 
@@ -64,7 +64,7 @@ Cost column legend: **Free** = open-source/unlimited, **Free tier** = free with 
 | CI/CD | GitHub Actions | Lint, typecheck, tests, build, migration check, deploy | Current | Free tier | 2,000 min/mo private repos | Approved |
 | DNS / CDN / Access | Cloudflare | DNS, CDN, Access protection for admin, Email Routing | Current | Free | Free plan | Approved |
 | Storefront hosting | Vercel Pro | Next.js hosting, Mumbai (`bom1`) | Pro plan | Paid | $20/user/mo (Hobby is non-commercial) | Approved |
-| Backend hosting | Railway or Fly.io | Medusa API + worker (long-running Node server) | TBD at scaffold | Paid | ~$5–10/mo usage-based | Approved (provider TBD) |
+| Backend hosting | Render Free → Railway Free fallback | Medusa API + worker (long-running Node server) | Singapore (first staging host) | Free (750 instance hours/mo) | $0 until customers; ~$5-10/mo usage-based after upgrade | Approved (first host; final pick at staging test) |
 | Domain | Registrar | `klarone.in` (+ `.com` defensively) | TBD | Paid | ~₹800–1,200/yr (.in); ~$10–12/yr (.com) | Approved (name TBD) |
 | Mailboxes | Zoho Mail free tier / Cloudflare Email Routing | `support@`, `hello@` etc. | Current | Free tier | Zoho free ~5 users; Email Routing free | Approved |
 | AI evals | `evals/` JSONL dataset + script | Launch gate, regression checks | Custom | Free | — | Approved |
@@ -148,7 +148,7 @@ Cost column legend: **Free** = open-source/unlimited, **Free tier** = free with 
 ### D-12 Hosting, DNS, mailboxes — Approved
 
 - **Storefront:** Vercel Pro, Mumbai (`bom1`). Hobby is non-commercial.
-- **Backend:** Railway or Fly.io for Medusa API + worker (long-running Node; not serverless), Mumbai/Singapore. Final provider chosen at scaffold.
+- **Backend:** Render Free (Singapore) first staging host for the Medusa API + worker (long-running Node; not serverless; `MEDUSA_WORKER_MODE=shared`); fall back to Railway Free if 0.1 CPU is too slow. Final staging verification deferred until deploy setup.
 - **DNS/CDN/Access:** Cloudflare (DNS, CDN, Access protection on `admin.klarone.in`).
 - **Mailboxes:** Zoho Mail free tier or Cloudflare Email Routing at start; Google Workspace later.
 
@@ -166,7 +166,7 @@ Cost column legend: **Free** = open-source/unlimited, **Free tier** = free with 
 - **Browsers:** last 2 stable versions of Chrome, Safari, Firefox, Edge; iOS Safari and Chrome Android for mobile.
 - **Version pinning:** commit lockfiles; pin Medusa/Next.js/React versions at scaffold; pin LLM model IDs in config (`LLM_MODEL`, fallback model IDs); upgrade deliberately with evals re-run for model changes.
 - **Migrations:** direct (non-pooled) connection for Medusa migrations; run on staging Neon branch first, then production.
-- **Environment config:** `.env.example` in repo; real secrets only in Vercel/Railway/Fly/Cloudflare env settings.
+- **Environment config:** `.env.example` in repo; real secrets only in Vercel/Render (or Railway fallback)/Cloudflare env settings.
 
 ## 6. Free-tier limits and cost summary
 
@@ -175,7 +175,7 @@ Cost column legend: **Free** = open-source/unlimited, **Free tier** = free with 
 | Item | Month 1 | Steady state (after month 1) |
 |---|---|---|
 | Vercel Pro | $20 | $20 |
-| Railway/Fly backend | $5–10 | $5–10 |
+| Backend (Render Free first; Railway Free fallback until customers) | $0 | $0–10 (upgrade before real orders) |
 | Neon Postgres | $0 (free tier) | $0–19 (Launch when needed) |
 | Upstash Redis | $0 | $0 (upgrade if >500k commands) |
 | Cloudflare R2 | $0 | ~$0–2 |
@@ -228,7 +228,7 @@ Plus: Razorpay transaction fees (~2% cards, UPI/netbanking lower — verify), op
 | OD-T03 | Exact Node.js / Medusa v2 / Next.js versions | Pin at project scaffold | No |
 | OD-T04 | Razorpay provider on Medusa v2: community plugin vs custom payment provider module | Verify plugin v2 compatibility in Phase 4; budget 1–2 days for custom module | Yes — Phase 4 checkout |
 | OD-T05 | COD refunds: RazorpayX vs manual bank/UPI | Cost/volume decision | No — Phase 7 |
-| OD-T06 | Backend host: Railway vs Fly.io | Trial deploy at scaffold (region, price, DX) | No |
+| OD-T06 | Backend host: Render Free first, Railway Free fallback | Test deploy at staging (region, price, DX) | No |
 | OD-T07 | Domain name (`.in` / `.com`) and legal brand | Availability check and purchase | Yes — before launch |
 | OD-T08 | Exact brand fonts/logo tokens | Brand decision (`UI_UX_SPEC.md` OD-U01) | No |
 
