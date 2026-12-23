@@ -19,7 +19,7 @@ Only checked `[x]` items are done. Everything unchecked is intentionally left fo
 - [x] Sentry storefront + backend projects, SDK wiring, test events verified
 - [x] Groq key + AI spike run (`openai/gpt-oss-120b`)
 - [x] Upstash Redis `klarone-dev` REST URL/token stored locally; `@upstash/redis` client added; ping/SET/GET/DEL verified
-- [x] GitHub remote `origin` + `main` pushed; CI green on every pushed commit through `98511e5`
+- [x] GitHub remote `origin` + `main` pushed; CI green on every pushed commit through `74735fe`
 - [x] Project-local skills installed: `vercel-react-best-practices`, `agent-browser`, `upstash-redis-js`, `upstash-ratelimit-js`, `vercel-composition-patterns`, `web-design-guidelines`, `frontend-design`, `review-animations`
 
 ### Deferred until the local build is ready for staging
@@ -70,7 +70,7 @@ Measured with Lighthouse 12.8.2 (headless Chrome, mobile default) against `next 
 
 ## In progress
 - Phase 1 + Phase 2 local builds complete and verified. **Phase 3 (search & enrichment) is next, locally**, without any deferred external services.
-- GitHub Actions CI: green through `98511e5` (R2 verify); verify the Phase 2 commit after push.
+- GitHub Actions CI: green through `74735fe` (Phase 2 catalog + LucideIcon fix).
 - Open decision inputs from the AI spike are recorded in report only; OD-AI01, OD-AI02, OD-AI07, and OD-T02 stay open until eval-gate data and an embedding-provider check exist.
 - Phase 2 deferred / provisional items: stock source (`OD-003`) is fixture inventory until the stock decision; grade labels/thresholds (`OD-D08`) are provisional seed values (admin-editable in Phase 7); design tokens/logo (`OD-007` / `OD-U01`) are provisional from `UI_UX_SPEC.md` §1.4; PDP pincode check is a placeholder until Shiprocket (Phase 4); CSV import admin UI is Phase 7 (script/API now); R2 public URL stays `r2.dev` until `cdn.klarone.in` (domain work); Medusa product-event trigger for `/api/revalidate` lands with the Phase 4/6 event wiring (endpoint is ready); seed images are generated illustrative placeholders, not real product photography; reviews/ratings are omitted (no fake data).
 
