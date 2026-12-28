@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import "./globals.css";
 import { Geist, Instrument_Serif } from "next/font/google";
 import { cn } from "@/lib/utils";
+import { CartProvider } from "@/components/cart-provider";
+import { CartSheet } from "@/components/cart-sheet";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 const instrumentSerif = Instrument_Serif({ weight: "400", subsets: ["latin"], variable: "--font-heading" });
@@ -22,7 +24,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={cn("font-sans", geist.variable, instrumentSerif.variable)}>
       <body className="min-h-screen bg-cream-50 text-forest-950 antialiased">
-        {children}
+        <CartProvider>
+          {children}
+          <CartSheet />
+        </CartProvider>
       </body>
     </html>
   );

@@ -99,6 +99,8 @@ export function SearchPage() {
         facets[facetKey].push(value);
       }
     }
+    // Sync facet state from the URL (e.g. browser back/forward).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedFacets(facets);
   }, [searchParams]);
 
@@ -163,8 +165,10 @@ export function SearchPage() {
           setResponse(data);
           router.replace(buildUrl(params), { scroll: false });
         }
-      } catch (err: any) {
-        if (!isOverlay) setError(err.message);
+      } catch (err: unknown) {
+        if (!isOverlay) {
+          setError(err instanceof Error ? err.message : "Search failed");
+        }
       } finally {
         if (isOverlay) setOverlayLoading(false);
         else setLoading(false);
@@ -176,8 +180,10 @@ export function SearchPage() {
   // Search on debounced query change
   useEffect(() => {
     if (debouncedQuery !== query) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       fetchSearch(debouncedQuery);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQuery, fetchSearch]);
 
   // Handle facet toggle
@@ -622,8 +628,12 @@ interface SearchOverlayProps {
   onSearch: (q: string) => void;
 }
 
-function SearchOverlay({
-  isOpen,
+function SearchOverlay({ isOpen, ...rest }: SearchOverlayProps) {
+  if (!isOpen) return null;
+  return <SearchOverlayPanel {...rest} />;
+}
+
+function SearchOverlayPanel({
   onClose,
   query,
   onQueryChange,
@@ -631,16 +641,13 @@ function SearchOverlay({
   loading,
   recentSearches,
   onSearch,
-}: SearchOverlayProps) {
+}: Omit<SearchOverlayProps, "isOpen">) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
 
   useEffect(() => {
-    if (isOpen) {
-      inputRef.current?.focus();
-      setHighlightedIndex(-1);
-    }
-  }, [isOpen]);
+    inputRef.current?.focus();
+  }, []);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     const maxIndex = results.length + (recentSearches.length > 0 ? 1 : 0) - 1;
@@ -666,8 +673,6 @@ function SearchOverlay({
         break;
     }
   };
-
-  if (!isOpen) return null;
 
   return (
     <div

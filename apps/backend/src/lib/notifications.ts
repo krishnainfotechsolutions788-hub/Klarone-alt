@@ -1,0 +1,295 @@
+import { randomUUID } from "node:crypto";
+import type { MedusaContainer } from "@medusajs/framework/types";
+import { formatInr } from "@klarone/shared";
+import { getPg, rowsOf } from "./pg";
+import { isProductionEnvironment } from "./checkout-config";
+
+const RESEND_API = "https://api.resend.com/emails";
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export interface EmailOrderItem {
+  title: string;
+  variant_title?: string | null;
+  quantity: number;
+  total_paise: number;
+}
+
+export interface OrderEmailInput {
+  orderId: string;
+  displayId: string | number | null;
+  email: string;
+  customerName: string;
+  items: EmailOrderItem[];
+  paymentMethod: "prepaid" | "cod";
+  grandTotalPaise: number;
+  codFeePaise: number;
+  codAmountDuePaise: number;
+  paymentId?: string | null;
+  shippingAddressLine?: string | null;
+}
+
+async function claimNotification(
+  container: MedusaContainer,
+  orderId: string,
+  template: string,
+  recipient: string
+): Promise<string | null> {
+  const pg = getPg(container);
+  const id = `ntf_${randomUUID().replace(/-/g, "").slice(0, 24)}`;
+  const rows = rowsOf<{ id: string }>(
+    await pg.raw(
+      `insert into "notification_log" (id, order_id, template, recipient, status)
+       values (?, ?, ?, ?, 'pending')
+       on conflict (order_id, template) do nothing
+       returning id`,
+      [id, orderId, template, recipient]
+    )
+  );
+  return rows[0]?.id ?? null;
+}
+
+async function updateNotification(
+  container: MedusaContainer,
+  id: string,
+  status: string,
+  opts: { providerId?: string | null; error?: string | null; sent?: boolean } = {}
+): Promise<void> {
+  const pg = getPg(container);
+  await pg.raw(
+    `update "notification_log"
+        set status = ?, provider_id = ?, error = ?, sent_at = ?, updated_at = now()
+      where id = ?`,
+    [
+      status,
+      opts.providerId ?? null,
+      opts.error ? opts.error.slice(0, 500) : null,
+      opts.sent ? new Date() : null,
+      id,
+    ]
+  );
+}
+
+function renderItems(items: EmailOrderItem[]): string {
+  return items
+    .map(
+      (item) => `<tr>
+        <td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">${escapeHtml(item.title)}${
+          item.variant_title ? ` <span style="color:#4b5563;">(${escapeHtml(item.variant_title)})</span>` : ""
+        } × ${item.quantity}</td>
+        <td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;">${escapeHtml(
+          formatInr(item.total_paise)
+        )}</td>
+      </tr>`
+    )
+    .join("");
+}
+
+function emailWrapper(title: string, bodyHtml: string): string {
+  return `<!doctype html><html><body style="margin:0;background:#f7f5ef;font-family:Arial,Helvetica,sans-serif;color:#0b2a1b;">
+    <div style="max-width:600px;margin:0 auto;padding:24px;">
+      <div style="font-size:20px;font-weight:700;margin-bottom:16px;">Klarone</div>
+      <div style="background:#ffffff;border-radius:12px;padding:24px;">
+        <h1 style="font-size:20px;margin:0 0 16px;">${escapeHtml(title)}</h1>
+        ${bodyHtml}
+        <p style="margin-top:24px;color:#4b5563;font-size:13px;">Questions? Reply to this email or use your order lookup page with your order ID and email.</p>
+      </div>
+      <p style="color:#6b7280;font-size:12px;margin-top:16px;text-align:center;">Klarone · Refurbished laptops, chosen for how you'll use them.</p>
+    </div>
+  </body></html>`;
+}
+
+function buildOrderConfirmationHtml(input: OrderEmailInput): string {
+  const summaryRows = [
+    ["Item total", formatInr(Math.max(0, input.grandTotalPaise - input.codFeePaise))],
+    ...(input.codFeePaise > 0 ? [["COD fee", formatInr(input.codFeePaise)]] : []),
+    ["Order total", formatInr(input.grandTotalPaise)],
+  ]
+    .map(
+      ([label, value]) =>
+        `<tr><td style="padding:4px 0;color:#4b5563;">${escapeHtml(label)}</td><td style="padding:4px 0;text-align:right;">${escapeHtml(
+          value
+        )}</td></tr>`
+    )
+    .join("");
+  const paymentBlock =
+    input.paymentMethod === "cod"
+      ? `<p style="background:#eef4ea;padding:12px;border-radius:8px;"><strong>Cash on Delivery:</strong> Pay ${escapeHtml(
+          formatInr(input.codAmountDuePaise)
+        )} to the courier when your laptop arrives. We will confirm your order shortly.</p>`
+      : `<p style="background:#eef4ea;padding:12px;border-radius:8px;"><strong>Payment received.</strong> Paid ${escapeHtml(
+          formatInr(input.grandTotalPaise)
+        )} online. Your payment receipt is in a separate email.</p>`;
+  return emailWrapper(
+    `Order #${input.displayId ?? input.orderId} confirmed`,
+    `<p>Hi ${escapeHtml(input.customerName || "there")},</p>
+     <p>Thank you for your order. We're getting your refurbished laptop ready for dispatch.</p>
+     ${paymentBlock}
+     <table style="width:100%;border-collapse:collapse;margin-top:16px;">${renderItems(input.items)}</table>
+     <table style="width:100%;border-collapse:collapse;margin-top:12px;">${summaryRows}</table>
+     ${input.shippingAddressLine ? `<p style="margin-top:16px;color:#4b5563;"><strong>Shipping to:</strong><br/>${escapeHtml(input.shippingAddressLine)}</p>` : ""}
+     <p style="margin-top:16px;"><strong>Order ID:</strong> ${escapeHtml(input.orderId)}</p>`
+  );
+}
+
+function buildPaymentReceiptHtml(input: OrderEmailInput): string {
+  return emailWrapper(
+    `Payment receipt · Order #${input.displayId ?? input.orderId}`,
+    `<p>Hi ${escapeHtml(input.customerName || "there")},</p>
+     <p>We received your payment of <strong>${escapeHtml(formatInr(input.grandTotalPaise))}</strong> for order #${escapeHtml(
+       input.displayId ?? input.orderId
+     )}.</p>
+     <table style="width:100%;border-collapse:collapse;margin-top:12px;">
+       <tr><td style="padding:4px 0;color:#4b5563;">Order ID</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.orderId)}</td></tr>
+       <tr><td style="padding:4px 0;color:#4b5563;">Payment ID</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.paymentId ?? "—")}</td></tr>
+       <tr><td style="padding:4px 0;color:#4b5563;">Amount paid</td><td style="padding:4px 0;text-align:right;">${escapeHtml(formatInr(input.grandTotalPaise))}</td></tr>
+       <tr><td style="padding:4px 0;color:#4b5563;">Method</td><td style="padding:4px 0;text-align:right;">Razorpay (online)</td></tr>
+     </table>
+     <p style="margin-top:16px;">Your GST invoice will be available from your order details once issued.</p>`
+  );
+}
+
+async function sendViaProvider(
+  container: MedusaContainer,
+  logId: string,
+  to: string,
+  subject: string,
+  html: string,
+  label: string
+): Promise<void> {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.RESEND_FROM_EMAIL?.trim() || "Klarone <orders@klarone.in>";
+  if (!apiKey) {
+    if (isProductionEnvironment()) {
+      await updateNotification(container, logId, "failed", {
+        error: "RESEND_API_KEY not configured",
+      });
+      console.error(`[notify] RESEND_API_KEY missing; skipped ${label} to ${to}`);
+      return;
+    }
+    await updateNotification(container, logId, "mock", { providerId: "mock" });
+    console.log(`[notify] mock email sent template=${label} to=${to} subject="${subject}"`);
+    return;
+  }
+  try {
+    const res = await fetch(RESEND_API, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({ from, to: [to], subject, html }),
+    });
+    const json = (await res.json().catch(() => ({}))) as any;
+    if (!res.ok || !json?.id) {
+      const message = json?.message ?? `Resend HTTP ${res.status}`;
+      await updateNotification(container, logId, "failed", { error: message });
+      console.error(`[notify] Resend failed for ${label} order=${to}: ${message}`);
+      return;
+    }
+    await updateNotification(container, logId, "sent", {
+      providerId: String(json.id),
+      sent: true,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown Resend error";
+    await updateNotification(container, logId, "failed", { error: message });
+    console.error(`[notify] Resend error for ${label}:`, message);
+  }
+}
+
+/**
+ * Sends the order confirmation (all orders) and payment receipt (prepaid only)
+ * exactly once per `(order_id, template)` using `notification_log` claims.
+ * Never throws: email failures must not fail a placed order.
+ */
+export async function sendOrderEmails(
+  container: MedusaContainer,
+  input: OrderEmailInput
+): Promise<void> {
+  const templates: { template: string; subject: string; html: string }[] = [
+    {
+      template: "order_confirmation",
+      subject: `Order #${input.displayId ?? input.orderId} confirmed — Klarone`,
+      html: buildOrderConfirmationHtml(input),
+    },
+  ];
+  if (input.paymentMethod === "prepaid") {
+    templates.push({
+      template: "payment_receipt",
+      subject: `Payment receipt for order #${input.displayId ?? input.orderId} — Klarone`,
+      html: buildPaymentReceiptHtml(input),
+    });
+  }
+  for (const entry of templates) {
+    try {
+      const logId = await claimNotification(
+        container,
+        input.orderId,
+        entry.template,
+        input.email
+      );
+      if (!logId) continue; // already claimed/sent
+      await sendViaProvider(
+        container,
+        logId,
+        input.email,
+        entry.subject,
+        entry.html,
+        entry.template
+      );
+    } catch (error) {
+      console.error(`[notify] failed to process ${entry.template}`, error);
+    }
+  }
+}
+
+/** Notifies a customer that an auto-refund was initiated (no order was placed). */
+export async function sendAutoRefundEmail(
+  container: MedusaContainer,
+  input: {
+    referenceId: string;
+    email: string;
+    customerName?: string;
+    amountPaise: number;
+    reason: string;
+    paymentId?: string | null;
+  }
+): Promise<void> {
+  try {
+    const logId = await claimNotification(
+      container,
+      `checkout:${input.referenceId}`,
+      "payment_refunded",
+      input.email
+    );
+    if (!logId) return;
+    const html = emailWrapper(
+      "Your payment has been refunded",
+      `<p>Hi ${escapeHtml(input.customerName || "there")},</p>
+       <p>We're sorry — we could not complete your order because ${escapeHtml(
+         input.reason
+       )}. A full refund of <strong>${escapeHtml(
+         formatInr(input.amountPaise)
+       )}</strong> has been initiated to your original payment method.</p>
+       ${input.paymentId ? `<p><strong>Payment ID:</strong> ${escapeHtml(input.paymentId)}</p>` : ""}
+       <p>Refunds typically reflect in 5–7 working days depending on your bank.</p>`
+    );
+    await sendViaProvider(
+      container,
+      logId,
+      input.email,
+      "Your Klarone payment has been refunded",
+      html,
+      "payment_refunded"
+    );
+  } catch (error) {
+    console.error("[notify] auto-refund email failed", error);
+  }
+}

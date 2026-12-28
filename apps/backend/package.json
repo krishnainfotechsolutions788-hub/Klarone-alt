@@ -15,6 +15,7 @@
     "search:seed-synonyms": "medusa exec ./src/scripts/search-seed-synonyms.ts",
     "search:eval": "medusa exec ../../evals/search/run.ts",
     "check:storage": "medusa exec ./src/scripts/storage-check.ts",
+    "cod:auto-cancel": "medusa exec ./src/scripts/cod-auto-cancel.ts",
     "typecheck": "tsc --noEmit",
     "test": "node -e \"console.log('No backend tests yet (Phase 1 scaffold)')\""
   },

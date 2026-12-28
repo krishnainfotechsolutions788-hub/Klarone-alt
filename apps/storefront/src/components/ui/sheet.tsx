@@ -25,36 +25,60 @@ const SheetOverlay = React.forwardRef<
 ));
 SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
 
+export interface SheetContentProps
+  extends React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content> {
+  /** Built-in header title; set `showDefaultHeader={false}` to render a custom header. */
+  defaultTitle?: string;
+  closeLabel?: string;
+  showDefaultHeader?: boolean;
+}
+
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content>
->(({ className, children, ...props }, ref) => (
-  <SheetPortal>
-    <SheetOverlay />
-    <SheetPrimitive.Content
-      ref={ref}
-      className={cn(
-        "fixed z-50 gap-4 bg-background p-6 shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500",
-        "right-0 top-0 h-full w-full max-w-md flex flex-col",
-        className
-      )}
-      {...props}
-    >
-      <div className="flex items-center justify-between mb-4">
-        <SheetPrimitive.Title className="text-lg font-heading font-semibold">Filters</SheetPrimitive.Title>
-        <SheetPrimitive.Close asChild>
-          <button
-            className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-            aria-label="Close filters"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </SheetPrimitive.Close>
-      </div>
-      <div className="flex-1 overflow-y-auto">{children}</div>
-    </SheetPrimitive.Content>
-  </SheetPortal>
-));
+  SheetContentProps
+>(
+  (
+    {
+      className,
+      children,
+      defaultTitle = "Filters",
+      closeLabel = "Close filters",
+      showDefaultHeader = true,
+      ...props
+    },
+    ref
+  ) => (
+    <SheetPortal>
+      <SheetOverlay />
+      <SheetPrimitive.Content
+        ref={ref}
+        className={cn(
+          "fixed z-50 gap-4 bg-background p-6 shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500",
+          "right-0 top-0 h-full w-full max-w-md flex flex-col",
+          className
+        )}
+        {...props}
+      >
+        {showDefaultHeader && (
+          <div className="flex items-center justify-between mb-4">
+            <SheetPrimitive.Title className="text-lg font-heading font-semibold">
+              {defaultTitle}
+            </SheetPrimitive.Title>
+            <SheetPrimitive.Close asChild>
+              <button
+                className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                aria-label={closeLabel}
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </SheetPrimitive.Close>
+          </div>
+        )}
+        <div className="flex-1 overflow-y-auto">{children}</div>
+      </SheetPrimitive.Content>
+    </SheetPortal>
+  )
+);
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 
 const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (

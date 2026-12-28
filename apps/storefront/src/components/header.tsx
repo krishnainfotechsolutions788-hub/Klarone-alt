@@ -4,8 +4,10 @@ import { useState, useRef, useEffect } from "react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { Menu, ShoppingBag, Search, X } from "lucide-react";
+import { Menu, ShoppingBag, Search } from "lucide-react";
 import { SearchOverlay } from "@/components/search-overlay";
+import { useCart } from "@/components/cart-provider";
+import type { SearchProduct } from "@klarone/shared";
 
 const navigation = [
   { name: "Laptops", href: "/laptops" },
@@ -24,7 +26,8 @@ export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOverlayOpen, setSearchOverlayOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [overlayResults, setOverlayResults] = useState<any[]>([]);
+  const [overlayResults, setOverlayResults] = useState<SearchProduct[]>([]);
+  const { itemCount, setDrawerOpen } = useCart();
   const [overlayLoading, setOverlayLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -117,22 +120,43 @@ export function Header() {
             <Link href="/compare" className="text-sm font-medium text-forest-700 hover:text-forest-950 px-3 py-2 rounded-full">
               Compare
             </Link>
-            <Link href="/cart" className="relative p-2 text-forest-700 hover:text-forest-950 rounded-full">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="relative p-2 text-forest-700 hover:text-forest-950 rounded-full"
+              aria-label={`Open cart${itemCount > 0 ? ` (${itemCount} item${itemCount === 1 ? "" : "s"})` : ""}`}
+            >
               <ShoppingBag className="h-5 w-5" />
-              <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-lime-400 text-xs font-bold text-forest-950">
-                0
-              </span>
-            </Link>
+              {itemCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-lime-400 px-1 text-xs font-bold text-forest-950">
+                  {itemCount > 9 ? "9+" : itemCount}
+                </span>
+              )}
+            </button>
           </div>
 
-          {/* Mobile menu trigger */}
-          <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-            <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open menu">
-                <Menu className="h-6 w-6" />
-              </Button>
-            </SheetTrigger>
-            <SheetContent className="p-0">
+          {/* Mobile cart + menu trigger */}
+          <div className="flex items-center gap-1 md:hidden">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="relative rounded-full p-2 text-forest-700 hover:text-forest-950"
+              aria-label={`Open cart${itemCount > 0 ? ` (${itemCount} item${itemCount === 1 ? "" : "s"})` : ""}`}
+            >
+              <ShoppingBag className="h-5 w-5" />
+              {itemCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-lime-400 px-1 text-xs font-bold text-forest-950">
+                  {itemCount > 9 ? "9+" : itemCount}
+                </span>
+              )}
+            </button>
+            <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label="Open menu">
+                  <Menu className="h-6 w-6" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent className="p-0" defaultTitle="Menu" closeLabel="Close menu">
               <nav className="flex flex-col gap-2 p-6">
                 {navigation.map((item) => (
                   <Link
@@ -161,8 +185,9 @@ export function Header() {
                   Compare
                 </Link>
               </nav>
-            </SheetContent>
-          </Sheet>
+              </SheetContent>
+            </Sheet>
+          </div>
         </div>
       </header>
 

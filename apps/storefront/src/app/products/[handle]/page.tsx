@@ -12,6 +12,8 @@ import Link from "next/link";
 import { ProductCard } from "@/components/product-card";
 import { ProductGallery } from "@/components/product-gallery";
 import { CompareButton } from "@/components/compare-button";
+import { ProductPurchaseActions } from "@/components/product-purchase-actions";
+import { PincodeChecker } from "@/components/pincode-checker";
 import {
   Shield,
   Truck,
@@ -28,7 +30,6 @@ import {
   Thermometer,
   CheckCircle,
   ArrowRight,
-  Heart,
   type LucideIcon,
 } from "lucide-react";
 
@@ -274,16 +275,12 @@ export default async function ProductPage({ params }: ProductPageProps) {
             </div>
 
             {/* Buy actions */}
-            <div className="flex flex-wrap gap-3 pt-2">
-              <Button size="lg" className="flex-1 min-w-[200px]" disabled={!defaultVariant?.in_stock}>
-                <Truck className="h-5 w-5 mr-2" />
-                Buy Now
-              </Button>
-              <Button variant="outline" size="lg" className="flex-1 min-w-[200px]">
-                <Heart className="h-5 w-5 mr-2" />
-                Save for Later
-              </Button>
-            </div>
+            <ProductPurchaseActions
+              variantId={defaultVariant?.id ?? null}
+              productTitle={product.title}
+              pricePaise={defaultVariant?.price_paise ?? 0}
+              inStock={Boolean(defaultVariant?.in_stock)}
+            />
 
             {/* Quick specs */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-sage-50 border border-sage-200">
@@ -452,23 +449,8 @@ export default async function ProductPage({ params }: ProductPageProps) {
           </section>
         )}
 
-        {/* Pincode checker placeholder */}
-        <section className="mt-12">
-          <h2 className="text-2xl font-heading font-bold text-forest-950 mb-4">Check delivery to your pincode</h2>
-          <div className="flex flex-col sm:flex-row gap-3 max-w-md">
-            <input
-              type="text"
-              placeholder="Enter 6-digit pincode"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              className="flex-1 h-10 rounded-full border border-input bg-background px-4 py-2 text-sm focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
-            />
-            <Button variant="outline" disabled>
-              Check availability
-            </Button>
-          </div>
-          <p className="mt-3 text-sm text-forest-500">Pincode serviceability check will be live after Shiprocket integration (Phase 4).</p>
-        </section>
+        {/* Pincode serviceability + COD check */}
+        <PincodeChecker orderValuePaise={defaultVariant?.price_paise ?? 0} />
 
         {/* Related products */}
         <section className="mt-16">

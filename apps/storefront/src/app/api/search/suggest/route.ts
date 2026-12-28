@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
 
   // Rate limit only when Redis is configured (production/staging).
   if (ratelimit) {
-    const { success, limit, reset, remaining } = await ratelimit.limit(`search:suggest:${ip}`);
+    const { success, reset } = await ratelimit.limit(`search:suggest:${ip}`);
 
     if (!success) {
       return NextResponse.json(
@@ -64,8 +64,11 @@ export async function GET(req: NextRequest) {
       suggestions: data.suggestions ?? [],
       zero_result: data.zero_result ?? false,
     });
-  } catch (error: any) {
-    console.error("[search/suggest] error:", error?.message);
+  } catch (error: unknown) {
+    console.error(
+      "[search/suggest] error:",
+      error instanceof Error ? error.message : error
+    );
     return NextResponse.json(
       { error: { code: "SEARCH_FAILED", message: "Search temporarily unavailable" } },
       { status: 503 }

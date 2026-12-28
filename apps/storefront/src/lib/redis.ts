@@ -1,8 +1,9 @@
 import { Redis } from "@upstash/redis";
-import { Ratelimit } from "@upstash/ratelimit";
+import { Ratelimit, type Duration } from "@upstash/ratelimit";
 
 let client: Redis | null = null;
 let rateLimiter: Ratelimit | null = null;
+const limiters = new Map<string, Ratelimit>();
 
 /**
  * Upstash Redis (REST) connection helpers.
@@ -53,6 +54,28 @@ export function getRateLimiter(): Ratelimit | null {
   }
 
   return rateLimiter;
+}
+
+/**
+ * Returns a cached fixed-window limiter for a specific limit/window pair.
+ * Used by checkout BFF routes (`API_SPEC.md` §10).
+ */
+export function getLimiter(limit: number, window: Duration): Ratelimit | null {
+  if (!isRedisConfigured()) {
+    return null;
+  }
+
+  const cacheKey = `${limit}:${window}`;
+  let limiter = limiters.get(cacheKey);
+  if (!limiter) {
+    limiter = new Ratelimit({
+      redis: getRedis()!,
+      limiter: Ratelimit.fixedWindow(limit, window),
+      analytics: true,
+    });
+    limiters.set(cacheKey, limiter);
+  }
+  return limiter;
 }
 
 /** Rate-limiter instance used by `/api/search/suggest` and other public endpoints. */

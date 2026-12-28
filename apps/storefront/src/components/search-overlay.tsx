@@ -1,10 +1,9 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useCallback } from "react";
 import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { SearchProduct } from "@klarone/shared";
 
@@ -45,8 +44,12 @@ function addRecentSearch(query: string) {
   localStorage.setItem("klarone_recent_searches", JSON.stringify(recent.slice(0, 5)));
 }
 
-export function SearchOverlay({
-  isOpen,
+export function SearchOverlay({ isOpen, ...rest }: SearchOverlayProps) {
+  if (!isOpen) return null;
+  return <SearchOverlayPanel {...rest} />;
+}
+
+function SearchOverlayPanel({
   onClose,
   query,
   onQueryChange,
@@ -55,17 +58,16 @@ export function SearchOverlay({
   onSearch,
   inputRef,
   onKeyDown,
-}: SearchOverlayProps) {
+}: Omit<SearchOverlayProps, "isOpen">) {
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
-  const [showPopular, setShowPopular] = useState(false);
+  const [showPopular, setShowPopular] = useState(query.length === 0);
   const overlayRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      setHighlightedIndex(-1);
-      setShowPopular(query.length === 0);
-    }
-  }, [isOpen, query]);
+  const handleQueryInput = (value: string) => {
+    setHighlightedIndex(-1);
+    setShowPopular(value.length === 0);
+    onQueryChange(value);
+  };
 
   const handleKeyDownInternal = useCallback(
     (e: React.KeyboardEvent) => {
@@ -102,10 +104,8 @@ export function SearchOverlay({
       }
       onKeyDown(e);
     },
-    [highlightedIndex, results.length, query, inputRef, onSearch, onClose, onKeyDown]
+    [highlightedIndex, results, query, inputRef, onSearch, onClose, onKeyDown]
   );
-
-  if (!isOpen) return null;
 
   return (
     <div
@@ -125,7 +125,7 @@ export function SearchOverlay({
               ref={inputRef}
               type="search"
               value={query}
-              onChange={(e) => onQueryChange(e.target.value)}
+              onChange={(e) => handleQueryInput(e.target.value)}
               onKeyDown={handleKeyDownInternal}
               placeholder="Search laptops&hellip;"
               className="pl-10 pr-10 h-12 text-lg"
@@ -134,7 +134,7 @@ export function SearchOverlay({
             {query && (
               <button
                 type="button"
-                onClick={() => onQueryChange("")}
+                onClick={() => handleQueryInput("")}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-forest-400 hover:text-forest-600"
                 aria-label="Clear search"
               >

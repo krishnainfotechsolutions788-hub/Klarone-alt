@@ -1,9 +1,13 @@
 import type { ExecArgs } from "@medusajs/framework/types";
-import { Modules } from "@medusajs/framework/utils";
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils";
 import {
+  createLocationFulfillmentSetWorkflow,
   createRegionsWorkflow,
   createSalesChannelsWorkflow,
+  createServiceZonesWorkflow,
+  createShippingOptionsWorkflow,
   createStockLocationsWorkflow,
+  updateRegionsWorkflow,
 } from "@medusajs/medusa/core-flows";
 import {
   CATALOG_COLLECTIONS,
@@ -32,6 +36,11 @@ import { REFURB_MODULE } from "../modules/refurb";
 const REGION_NAME = "India";
 const STOCK_LOCATION_NAME = "Klarone Warehouse (India)";
 const SALES_CHANNEL_NAME = "Klarone Online Store";
+const FULFILLMENT_SET_NAME = "Klarone India Shipping";
+const SERVICE_ZONE_NAME = "India";
+const SHIPPING_OPTION_NAME = "Standard Delivery";
+const SHIPPING_PROVIDER_ID = "manual_manual";
+const SYSTEM_PAYMENT_PROVIDER_ID = "pp_system_default";
 
 function primaryUseCase(product: SeedProductInput): UseCase {
   const match = product.use_case_tags.find((tag) => USE_CASES.includes(tag));
@@ -153,6 +162,132 @@ export default async function seed({ container }: ExecArgs) {
     log(`created stock location ${location.name}`);
   } else {
     log(`stock location exists (${location.name})`);
+  }
+
+  // --- Payment provider (Phase 4): system provider backs the Klarone
+  // custom Razorpay/COD checkout. The real Razorpay payment is created and
+  // verified server-side against Razorpay Orders API; Medusa's system payment
+  // provider lets completeCartWorkflow place the order exactly once. ---
+  await updateRegionsWorkflow(container).run({
+    input: {
+      selector: { id: region.id },
+      update: { payment_providers: [SYSTEM_PAYMENT_PROVIDER_ID] },
+    },
+  });
+  log(`region payment provider enabled (${SYSTEM_PAYMENT_PROVIDER_ID})`);
+
+  // --- Fulfillment: fulfillment set linked to the stock location, India
+  // service zone, and a flat free standard shipping option. Idempotent. ---
+  let fulfillmentSets: any[] = await fulfillmentService.listFulfillmentSets(
+    {},
+    { relations: ["locations"] }
+  );
+  let fulfillmentSet = fulfillmentSets.find(
+    (item: any) =>
+      item.name === FULFILLMENT_SET_NAME ||
+      (item.locations ?? []).some((loc: any) => loc.id === location.id)
+  );
+  if (!fulfillmentSet) {
+    await createLocationFulfillmentSetWorkflow(container).run({
+      input: {
+        location_id: location.id,
+        fulfillment_set_data: {
+          name: FULFILLMENT_SET_NAME,
+          type: "shipping",
+        },
+      },
+    });
+    fulfillmentSets = await fulfillmentService.listFulfillmentSets(
+      {},
+      { relations: ["locations"] }
+    );
+    fulfillmentSet =
+      fulfillmentSets.find((item: any) => item.name === FULFILLMENT_SET_NAME) ??
+      fulfillmentSets.find((item: any) =>
+        (item.locations ?? []).some((loc: any) => loc.id === location.id)
+      );
+    log(`created fulfillment set ${fulfillmentSet?.id ?? "(unknown)"}`);
+  } else {
+    log(`fulfillment set exists (${fulfillmentSet.id})`);
+  }
+
+  let zones: any[] = await fulfillmentService.listServiceZones({
+    fulfillment_set_id: fulfillmentSet.id,
+  });
+  let zone = zones.find((item: any) => item.name === SERVICE_ZONE_NAME) ?? zones[0];
+  if (!zone) {
+    const { result } = await createServiceZonesWorkflow(container).run({
+      input: {
+        data: [
+          {
+            name: SERVICE_ZONE_NAME,
+            fulfillment_set_id: fulfillmentSet.id,
+            geo_zones: [{ type: "country", country_code: "in" }],
+          },
+        ],
+      },
+    });
+    zone = result[0];
+    log(`created service zone ${zone.id}`);
+  } else {
+    log(`service zone exists (${zone.id})`);
+  }
+
+  const shippingProfiles: any[] = await fulfillmentService.listShippingProfiles({});
+  const defaultShippingProfile = shippingProfiles.find(
+    (profile) => profile.type === "default"
+  );
+  if (!defaultShippingProfile) {
+    throw new Error("Default shipping profile missing; cannot seed shipping option");
+  }
+  // Link the manual fulfillment provider to the stock location so shipping
+  // options can reference it (`location_fulfillment_provider` link table).
+  const query = container.resolve(ContainerRegistrationKeys.QUERY);
+  const { data: locationLinks } = await query.graph({
+    entity: "stock_location",
+    fields: ["id", "fulfillment_providers.id"],
+    filters: { id: location.id },
+  });
+  const providerLinked = (locationLinks?.[0]?.fulfillment_providers ?? []).some(
+    (provider: any) => provider.id === SHIPPING_PROVIDER_ID
+  );
+  if (!providerLinked) {
+    const remoteLink = container.resolve(ContainerRegistrationKeys.LINK);
+    await remoteLink.create({
+      [Modules.STOCK_LOCATION]: { stock_location_id: location.id },
+      [Modules.FULFILLMENT]: { fulfillment_provider_id: SHIPPING_PROVIDER_ID },
+    });
+    log(`linked fulfillment provider ${SHIPPING_PROVIDER_ID} to stock location`);
+  }
+
+  let shippingOptions: any[] = await fulfillmentService.listShippingOptions({
+    service_zone_id: zone.id,
+  });
+  let shippingOption = shippingOptions.find(
+    (option: any) => option.name === SHIPPING_OPTION_NAME
+  );
+  if (!shippingOption) {
+    const { result } = await createShippingOptionsWorkflow(container).run({
+      input: [
+        {
+          name: SHIPPING_OPTION_NAME,
+          service_zone_id: zone.id,
+          shipping_profile_id: defaultShippingProfile.id,
+          provider_id: SHIPPING_PROVIDER_ID,
+          type: {
+            label: SHIPPING_OPTION_NAME,
+            description: "Free standard delivery across India",
+            code: "standard",
+          },
+          price_type: "flat",
+          prices: [{ amount: 0, currency_code: "inr" }],
+        },
+      ],
+    });
+    shippingOption = result[0];
+    log(`created shipping option ${shippingOption.name} (${shippingOption.id})`);
+  } else {
+    log(`shipping option exists (${shippingOption.name})`);
   }
 
   // --- Sales channel ---

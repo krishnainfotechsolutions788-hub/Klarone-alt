@@ -22,6 +22,16 @@ const originalErrorHandler = errorHandler();
 export default defineMiddlewares({
   routes: [
     {
+      matcher: "/hooks/razorpay",
+      methods: ["POST"],
+      bodyParser: { preserveRawBody: true },
+    },
+    {
+      matcher: "/hooks/shiprocket",
+      methods: ["POST"],
+      bodyParser: { preserveRawBody: true },
+    },
+    {
       matcher: "/admin/search*",
       methods: ["GET", "POST", "PATCH", "DELETE"],
       middlewares: [authenticate("user", ["session", "bearer", "api-key"])],

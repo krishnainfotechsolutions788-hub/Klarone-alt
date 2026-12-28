@@ -1,7 +1,7 @@
 # Klarone
 
 **Status:** Living
-**Last updated:** 2026-12-23
+**Last updated:** 2026-12-28
 
 India-first ecommerce storefront for **refurbished laptops**, built around a **launch-blocking AI laptop-recommendation agent** that helps buyers who don't know hardware jargon choose by use case (college, gaming, office, editing, lightweight) from real, in-stock inventory.
 
@@ -11,8 +11,9 @@ India-first ecommerce storefront for **refurbished laptops**, built around a **l
 - **Phase 1 local build complete** (walking skeleton + AI spike + Neon dev, Sentry, Upstash Redis, and Cloudflare R2 product-image storage wired and verified); local-first per owner direction.
 - **Phase 2 local build complete** (catalog & browse): 28 seeded refurbished laptops / 30 variants + 8 CSV-imported products (36 in stock catalog after import), 3 grades, 7 collections, internal catalog routes, CSV import verification (10 rows → 8 valid + 2 intentional errors with report), use-case-first home, `/laptops` PLP with filters/sort/pagination/mobile sheet, collection pages, PDP with gallery/JSON-LD/compare, `/compare`, `/recommend` placeholder, SEO baseline + `/api/revalidate`.
 - **Phase 3 local build complete** (search & enrichment): hybrid plain-language search with typo tolerance, semantic recall, facets, zero-result recovery, automated enrichment pipeline. Search schema (`search_document`, `search_synonym`, `search_log`; `pg_trgm` + `pgvector` + HNSW/GIN; weighted `tsv`), embedding provider (Gemini `gemini-embedding-001` @ 768 with timeout/graceful skip), enrichment (subscriber + worker: normalize specs → derive use-case tags → summary → `tsv` → embedding → denormalized columns → `index_version`; manual overrides preserved), query understanding (normalization, unit parsing, synonyms, Hinglish lexicon, constraint mapping; hard filters vs boosts), hybrid retrieval + RRF (keyword + trigram + semantic, boosts, dedupe, sorts), `GET /store/search` + `GET /api/search/suggest` (facets, pagination, URL state, 60/min rate limit, Upstash caching keyed by `index_version`), search UI (header overlay debounced/keyboard/recent/popular, results page, facets, zero-result relax chips + AI CTA, `/search` `noindex, follow`), admin basics (`GET /admin/search/insights`, synonym CRUD, `POST /admin/search/reindex`), 20-query eval (85% pass, target 90%).
+- **Phase 4 local build complete (mock mode)** (cart & checkout): guest cart via Medusa core carts + httpOnly `klarone_cart_id` cookie + cart drawer/page; Indian checkout UI (states/pincodes, optional GSTIN, coupon codes via Medusa promotions, live serviceability + ETA, COD fee/cap eligibility, mock Razorpay Checkout.js flow, failed-payment retry/switch to COD, pending page); Razorpay Orders API + signature verification + raw-body HMAC webhook with `webhook_event` idempotency; COD orders with `pending_confirmation` + fee line + confirmation SLA + auto-cancel job (`cod:auto-cancel`) releasing stock; idempotent browser/webhook prepaid completion with item/stock/price revalidation → full auto-refund + email on cart change; Resend order confirmation + payment receipt emails (deduped via `notification_log`, log-only until key); guest order lookup + confirmation/pending pages; invoice placeholder hook; GA4/PostHog client `dataLayer` baseline. Without provider keys, local runs use mock Razorpay payments/refunds, static pincode serviceability, and log-only email (`docs/STATE.md` Phase 4 notes). Real provider keys + staging test-mode order remain in the deferred checklist (`SVC-05` / `DEPLOY-*`).
 - **Deferred until local build is done:** Vercel, backend hosting deploy, domain/DNS, branch rules, Better Stack, staging/production envs. Checklist: `docs/STATE.md` → "Deferred checklist". R2 uses its `r2.dev` public URL for local/staging; the `cdn.klarone.in` custom domain comes with the domain/DNS work.
-- **Phase 4 (checkout, COD, Razorpay) is next locally** — no external services from the deferred checklist are required beyond provider keys.
+- **Phase 5 (AI recommender v1) is next locally** — no external services from the deferred checklist are required beyond provider keys (`GROQ_API_KEY` for local AI).
 
 ## Approved stack (summary)
 
@@ -85,6 +86,8 @@ pnpm dev:storefront            # http://localhost:3000, health at /api/health
 
 Set `MEDUSA_BACKEND_URL`, `MEDUSA_PUBLISHABLE_KEY`, and `KLARONE_INTERNAL_KEY` in `apps/storefront/.env.local` (see `.env.example`); without them the server-side catalog fetch throws at request time.
 
+Checkout (Phase 4) lives at `/checkout`; order confirmation/pending/lookup at `/orders/confirmation`, `/orders/pending`, `/orders/lookup` (all `noindex`). With no provider keys in `apps/backend/.env`, checkout runs in **local mock mode**: Razorpay uses a deterministic mock payment modal, serviceability uses a built-in Indian pincode table (`9xxxxx` unserviceable), and emails are recorded as `mock` rows in `notification_log`. Mocks are disabled automatically when `KLARONE_ENV=production`; real keys (`RAZORPAY_*`, `RAZORPAY_WEBHOOK_SECRET`, `SHIPROCKET_*`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`) and `COD_FEE_PAISE`/`COD_CAP_PAISE`/`COD_CONFIRMATION_SLA_HOURS` are documented in `apps/backend/.env.example`.
+
 ### Backend (Medusa v2)
 
 Requires a Postgres database (Neon dev branch; Docker is not assumed on this machine).
@@ -92,12 +95,14 @@ Requires a Postgres database (Neon dev branch; Docker is not assumed on this mac
 ```bash
 cp apps/backend/.env.example apps/backend/.env   # set DATABASE_URL, JWT_SECRET, COOKIE_SECRET, KLARONE_INTERNAL_KEY
 pnpm --filter @klarone/backend db:migrate        # core + custom module migrations
-pnpm --filter @klarone/backend seed              # 28 products / 30 variants + R2 images (idempotent)
+pnpm --filter @klarone/backend seed              # products/variants + R2 images + Phase 4 payments/shipping setup (idempotent)
 pnpm --filter @klarone/backend import:catalog    # CSV validation report + import (10 rows, 2 intentional errors)
 pnpm dev:backend                                 # http://localhost:9000, health at /health, admin at /app
 ```
 
-The six custom modules are registered in `apps/backend/medusa-config.ts`; Phase 2 added models/migrations for `refurb` (`refurb_grade`, `refurb_product_profile`, `refurb_variant_profile`) and `platform` (`import_job`, `import_row_error`). Other modules gain models in their owning phases (`apps/backend/src/modules/README.md`). On Windows machines where the local DNS resolver refuses `*.aws.neon.tech`, run Medusa commands with the temporary preload noted in `docs/STATE.md`.
+The six custom modules are registered in `apps/backend/medusa-config.ts`; Phase 2 added `refurb` models (`refurb_grade`, `refurb_product_profile`, `refurb_variant_profile`) and `platform` import models (`import_job`, `import_row_error`), Phase 3 added `search` models (`search_document`, `search_synonym`, `search_log`), and Phase 4 added `ops` checkout models (`order_tax_details`, `order_operations`, `cod_remittance`, `cod_remittance_order`, `document_sequence`, `invoice`, `credit_note`, `checkout_session`, `notification_log`, `shiprocket_pincode_cache`) plus `platform.webhook_event`. Remaining modules gain models in their owning phases (`apps/backend/src/modules/README.md`). On Windows machines where the local DNS resolver refuses `*.aws.neon.tech`, run Medusa commands with the temporary preload noted in `docs/STATE.md`.
+
+Phase 4 scripts: `pnpm --filter @klarone/backend cod:auto-cancel` cancels COD orders past their confirmation SLA and releases reserved stock (also registered as the `*/15 * * * *` Medusa scheduled job `klarone-cod-auto-cancel`). Ensure `apps/backend/.env` has `KLARONE_ENV` unset or `development` for local mock mode.
 
 Internal catalog routes `GET /store/refurb/products` and `GET /store/refurb/products/:handle` require the `x-klarone-internal-key` header (`KLARONE_INTERNAL_KEY`); the storefront server calls them with money in integer paise. `POST /api/revalidate` requires `x-klarone-revalidate-secret` (`REVALIDATE_SECRET`) and body `{ "tags": ["catalog"], "paths": ["/laptops"] }`.
 

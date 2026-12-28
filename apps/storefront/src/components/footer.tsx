@@ -12,6 +12,7 @@ const footerLinks = {
     { name: "Under ₹50,000", href: "/collections/under-50000" },
   ],
   help: [
+    { name: "Find your order", href: "/orders/lookup" },
     { name: "How we refurbish", href: "/refurb-process" },
     { name: "Grades explained", href: "/grades" },
     { name: "Warranty & returns", href: "/warranty" },
