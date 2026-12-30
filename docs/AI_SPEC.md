@@ -1,8 +1,8 @@
 # AI SPEC: Klarone Recommender
 
 **Status:** Approved (core feature — launch-blocking)
-**Version:** 0.1
-**Last updated:** 2026-12-22
+**Version:** 0.2
+**Last updated:** 2026-12-29
 
 ## 1. Document status
 
@@ -45,7 +45,7 @@
 | Next.js `/api/ai/chat` (orchestrator) | Rate limit + kill-switch check, PII redaction, requirement extraction, candidate fetch, LLM ranking, guardrails, streaming, turn logging |
 | Medusa `/store/ai/*` | Candidates (SQL), session/turn/feedback/outcome persistence, config/kill switch, prompt versions, usage counters |
 | Upstash Redis | Per-IP rate limits, kill-switch/config cache, daily usage counters |
-| Vercel AI SDK | Provider-agnostic LLM calls, structured output, streaming, timeouts |
+| Direct-fetch Groq adapter | LLM calls (JSON-mode extraction/ranking + streamed validated message), timeouts, token usage (no Vercel AI SDK dependency) |
 
 **Pipeline (per user message)**
 
@@ -61,7 +61,7 @@
 10. **Outcomes:** card impressions, PDP clicks, add-to-cart, purchase recorded via `/api/ai/outcome` → `ai_outcome_event`; cart/order metadata carries `ai_session_id` and `ai_turn_id` for purchase attribution.
 
 - **Calls per turn:** up to 2 LLM calls (extraction + ranking). If extraction says `needs_clarification`, only 1 call is made.
-- **Streaming format:** structured output streamed progressively (AI SDK `streamObject`/partial JSON) with `message` revealed as it streams and cards revealed only after guardrail validation. If structured streaming is unreliable in the Phase 5 spike, use a non-streaming structured call and stream the validated `message` text (OD-AI01). Exact wire format in `API_SPEC.md` §6.
+- **Streaming format (Phase 5 implementation):** extraction and ranking use non-streaming JSON-mode structured calls (`response_format: json_object`), then the guardrail-validated `message` is streamed as SSE `text` deltas with cards revealed only after validation (provisional resolution of OD-AI01, recorded in `TECH_STACK.md` D-06). Exact wire format in `API_SPEC.md` §6.
 
 ## 5. Requirement capture and conversation design
 
@@ -210,6 +210,8 @@ A deterministic parser extracts simple requirements from the message using regex
 - Optional: last 2–4 redacted turns for conversational continuity.
 
 **Never sent:** customer identity, email, phone, address, order history, internal costs/margins, other users' data, system secrets, or any product not in the candidate pool.
+
+**Phase 5 implementation note (OD-AI07 provisional):** to stay inside Groq's free-tier 8,000 TPM budget the ranking prompt sends a compacted candidate row — `product_id`, `variant_id`, `title`, `brand`, formatted `price_label` / optional `mrp_label` (not raw paise), `grade`, `battery_health_pct`, `warranty_months`, `specs` (`cpu`, `ram_gb`, `storage_gb`, `gpu`, optional `gpu_type`, `os`, `screen_in`, `weight_kg`), and `use_case_tags` — omitting `model`, `search_summary`, `score`, `rank`, `in_stock` (all pool rows are in stock), and `handle`. The full DB row is still attached to the response/cards after validation; recent turns are limited to the last 3 messages × 240 chars.
 
 ### 7.2 Output contract
 
@@ -418,7 +420,7 @@ We do not know everything on day 1 — the agent improves through a tight, evide
 ## 13. Cost, rate limits, and provider plan
 
 - **Dev + first production month:** Groq free tier (approved in `TECH_STACK.md` D-06), pinned model IDs. Verify Groq data-retention terms before sending real user queries.
-- **After month 1:** paid provider (OpenAI / Anthropic / Gemini) chosen by eval results, cost per consult, and latency from India (OD-001 / OD-T01). Vercel AI SDK makes this a config change.
+- **After month 1:** paid provider (OpenAI / Anthropic / Gemini) chosen by eval results, cost per consult, and latency from India (OD-001 / OD-T01). The direct-fetch adapter keeps this a config change.
 - **Token budgets (proposed):** input ≤ ~4k tokens (compact candidate JSON), output ≤ ~600 tokens; 1–2 calls per turn.
 - **Caps:** per-IP rate limits (§8.3), global daily token cap and daily cost cap in `ai_config`; on reaching a cap → deterministic fallback for the rest of the IST day, not a hard error.
 - **Cost tracking:** `ai_turn.tokens_*`, `estimated_cost_usd_micros`, `ai_session` totals, `ai_usage_daily`; visible in the AI workspace.
@@ -443,3 +445,4 @@ We do not know everything on day 1 — the agent improves through a tight, evide
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-22 | 0.1 | AI spec drafted: pipeline, requirement capture, deterministic engine, LLM ranking, guardrails, fallback/kill switch, logging, eval gate, cost caps, open decisions |
+| 2026-12-29 | 0.2 | Phase 5 sync: direct-fetch Groq adapter replaces Vercel AI SDK in component table; streaming format recorded as non-streaming structured calls + streamed validated message (OD-AI01 provisional); compact ranking candidate payload note |

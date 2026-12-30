@@ -5,6 +5,8 @@ import { Geist, Instrument_Serif } from "next/font/google";
 import { cn } from "@/lib/utils";
 import { CartProvider } from "@/components/cart-provider";
 import { CartSheet } from "@/components/cart-sheet";
+import { AiChatProvider } from "@/components/ai/ai-chat-provider";
+import { AiSlideOver } from "@/components/ai/ai-slide-over";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 const instrumentSerif = Instrument_Serif({ weight: "400", subsets: ["latin"], variable: "--font-heading" });
@@ -25,8 +27,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" className={cn("font-sans", geist.variable, instrumentSerif.variable)}>
       <body className="min-h-screen bg-cream-50 text-forest-950 antialiased">
         <CartProvider>
-          {children}
-          <CartSheet />
+          <AiChatProvider>
+            {children}
+            <CartSheet />
+            <AiSlideOver />
+          </AiChatProvider>
         </CartProvider>
       </body>
     </html>

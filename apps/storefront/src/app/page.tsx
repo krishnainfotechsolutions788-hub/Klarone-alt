@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { getCatalog } from "@/lib/catalog";
+import { AI_DISCLAIMER } from "@klarone/shared";
+import { AiChatTrigger } from "@/components/ai/ai-chat-trigger";
 import { ArrowRight, Shield, Truck, RotateCcw, Sparkles } from "lucide-react";
 import Link from "next/link";
 
@@ -348,24 +350,52 @@ export default async function HomePage() {
         </section>
 
         {/* AI band */}
-        <section className="py-16 md:py-24 bg-forest-950 text-cream-50">
+        <section className="relative overflow-hidden py-16 md:py-24 bg-forest-950 text-cream-50">
           <div className="container mx-auto px-4 text-center">
-            <Badge variant="lime" className="mb-4">
-              Coming in Phase 5
+            <Badge variant="lime" className="mb-4 gap-1.5">
+              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              AI laptop matchmaker
             </Badge>
             <h2 className="text-3xl md:text-4xl font-heading font-bold mb-4">
               Not sure which laptop fits you?
             </h2>
             <p className="text-lg text-sage-200 max-w-2xl mx-auto mb-8">
-              Our AI recommender asks 1–2 plain-language questions (budget, primary use) and ranks the top 3 in-stock
-              models with explanations. No spec knowledge needed.
+              Tell us what you&apos;ll mostly use it for and your budget. Klarone AI asks 1–2
+              plain-language questions, then shows the best in-stock matches with honest reasons —
+              no spec knowledge needed.
             </p>
-            <Link href="/recommend">
-              <Button variant="lime" size="lg" className="gap-2">
-                Try AI Recommend (placeholder)
-                <ArrowRight className="h-5 w-5" />
-              </Button>
-            </Link>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <AiChatTrigger entryPoint="home" variant="lime" size="lg" className="gap-2">
+                Ask Klarone AI
+                <ArrowRight className="h-5 w-5" aria-hidden="true" />
+              </AiChatTrigger>
+              <Link href="/recommend">
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="bg-transparent border-sage-300 text-sage-100 hover:bg-sage-300/10 hover:text-cream-50"
+                >
+                  Open full page
+                </Button>
+              </Link>
+            </div>
+            <div className="mt-6 flex flex-wrap justify-center gap-2">
+              {["Laptop for college", "Gaming laptop under ₹50,000", "Lightweight for daily travel"].map(
+                (prompt) => (
+                  <AiChatTrigger
+                    key={prompt}
+                    entryPoint="home"
+                    prefill={prompt}
+                    variant="ghost"
+                    size="sm"
+                    className="rounded-full border border-sage-300/40 px-3 text-xs text-sage-100 hover:bg-sage-300/10 hover:text-cream-50 sm:text-sm"
+                  >
+                    {prompt}
+                  </AiChatTrigger>
+                )
+              )}
+            </div>
+            <p className="mx-auto mt-5 max-w-xl text-xs text-sage-300/80">{AI_DISCLAIMER}</p>
           </div>
         </section>
       </main>

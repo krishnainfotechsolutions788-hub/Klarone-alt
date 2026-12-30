@@ -14,8 +14,10 @@ import { ProductGallery } from "@/components/product-gallery";
 import { CompareButton } from "@/components/compare-button";
 import { ProductPurchaseActions } from "@/components/product-purchase-actions";
 import { PincodeChecker } from "@/components/pincode-checker";
+import { AiChatTrigger } from "@/components/ai/ai-chat-trigger";
 import {
   Shield,
+  Sparkles,
   Truck,
   RotateCcw,
   Battery,
@@ -277,6 +279,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
             {/* Buy actions */}
             <ProductPurchaseActions
               variantId={defaultVariant?.id ?? null}
+              productId={product.id}
               productTitle={product.title}
               pricePaise={defaultVariant?.price_paise ?? 0}
               inStock={Boolean(defaultVariant?.in_stock)}
@@ -341,6 +344,38 @@ export default async function ProductPage({ params }: ProductPageProps) {
                 <div>
                   <p className="font-medium text-forest-950">Warranty</p>
                   <p className="text-xs text-forest-600">Written card in every box</p>
+                </div>
+              </div>
+            </div>
+
+            {/* AI recommender entry point */}
+            <div className="mt-4 rounded-xl border border-lime-400/70 bg-lime-300/20 p-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-forest-950 text-lime-400">
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-heading text-lg leading-tight text-forest-950">
+                    Not sure if this fits how you&apos;ll use it?
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-forest-600">
+                    Tell Klarone AI what you&apos;ll use it for and compare honest matches from
+                    real stock.
+                  </p>
+                  <AiChatTrigger
+                    entryPoint="pdp"
+                    size="sm"
+                    className="mt-3"
+                    prefill={`I'm looking at the ${product.title}. Is it right for me?`}
+                    pageContext={{
+                      product_id: product.id,
+                      handle: product.handle,
+                      title: product.title,
+                      price_paise: defaultVariant?.price_paise ?? null,
+                    }}
+                  >
+                    Ask Klarone AI
+                  </AiChatTrigger>
                 </div>
               </div>
             </div>

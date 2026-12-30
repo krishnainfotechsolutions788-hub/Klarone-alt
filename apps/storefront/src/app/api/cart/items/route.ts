@@ -27,6 +27,20 @@ export async function POST(req: NextRequest) {
     typeof body?.variant_id === "string" ? body.variant_id.trim() : "";
   const rawQuantity = body?.quantity === undefined ? 1 : Number(body.quantity);
   const quantity = Number.isInteger(rawQuantity) ? rawQuantity : 0;
+  // Optional AI attribution copied onto cart → order metadata for purchase
+  // outcomes (`AI_SPEC.md` §10.3). Never trusted for pricing or access.
+  const aiSessionId =
+    typeof body?.ai_session_id === "string" && body.ai_session_id.trim().length <= 80
+      ? body.ai_session_id.trim()
+      : null;
+  const aiTurnId =
+    typeof body?.ai_turn_id === "string" && body.ai_turn_id.trim().length <= 80
+      ? body.ai_turn_id.trim()
+      : null;
+  const aiProductId =
+    typeof body?.product_id === "string" && body.product_id.trim().length <= 120
+      ? body.product_id.trim()
+      : null;
 
   if (!variantId) {
     return errorResponse("VALIDATION_ERROR", "A product variant is required.", {
@@ -71,7 +85,25 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const response = NextResponse.json({ cart: normalizeCart(result.cart) });
+    let finalCart = result.cart;
+    if (aiSessionId || aiTurnId || aiProductId) {
+      const existingMetadata =
+        result.cart.metadata && typeof result.cart.metadata === "object"
+          ? result.cart.metadata
+          : {};
+      const metadata: Record<string, unknown> = { ...existingMetadata };
+      if (aiSessionId) metadata.ai_session_id = aiSessionId;
+      if (aiTurnId) metadata.ai_turn_id = aiTurnId;
+      if (aiProductId) metadata.ai_product_id = aiProductId;
+      const metaResult = await cartRequest(
+        "POST",
+        `/store/carts/${encodeURIComponent(cartId!)}`,
+        { metadata }
+      );
+      if (metaResult.ok) finalCart = metaResult.cart;
+    }
+
+    const response = NextResponse.json({ cart: normalizeCart(finalCart) });
     if (created) attachCartCookie(response, cartId!);
     return response;
   } catch (error) {

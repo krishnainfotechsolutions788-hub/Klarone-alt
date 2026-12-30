@@ -6,9 +6,12 @@ import { Loader2, ShoppingBag, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/components/cart-provider";
 import { ApiClientError } from "@/lib/api-client";
+import { trackClientEvent } from "@/lib/analytics-client";
+import { readAiAttribution, sendAiOutcome } from "@/lib/ai/client";
 
 interface ProductPurchaseActionsProps {
   variantId: string | null;
+  productId: string;
   productTitle: string;
   pricePaise: number;
   inStock: boolean;
@@ -16,6 +19,7 @@ interface ProductPurchaseActionsProps {
 
 export function ProductPurchaseActions({
   variantId,
+  productId,
   productTitle,
   pricePaise,
   inStock,
@@ -31,12 +35,32 @@ export function ProductPurchaseActions({
     setError(null);
     setPendingAction(goToCheckout ? "buy" : "add");
     try {
+      // If the shopper opened this PDP from an AI recommendation card, carry
+      // the session/turn onto the cart for add-to-cart + purchase attribution.
+      const attribution = readAiAttribution(productId);
       await addItem(variantId, {
         quantity: 1,
         title: productTitle,
         pricePaise,
         openDrawer: !goToCheckout,
+        aiSessionId: attribution?.ai_session_id ?? null,
+        aiTurnId: attribution?.ai_turn_id ?? null,
+        productId: attribution?.product_id ?? null,
       });
+      if (attribution) {
+        sendAiOutcome({
+          session_id: attribution.ai_session_id,
+          turn_id: attribution.ai_turn_id,
+          product_id: attribution.product_id,
+          event_type: "add_to_cart",
+          metadata: { source: "pdp" },
+        });
+        trackClientEvent("ai_add_to_cart", {
+          product_id: attribution.product_id,
+          source: "pdp",
+          price_paise: pricePaise,
+        });
+      }
       if (goToCheckout) router.push("/checkout");
     } catch (err) {
       setError(

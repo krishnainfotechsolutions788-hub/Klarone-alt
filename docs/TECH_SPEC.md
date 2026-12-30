@@ -1,8 +1,8 @@
 # TECH SPEC: Klarone
 
 **Status:** Approved
-**Version:** 0.2
-**Last updated:** 2026-12-22
+**Version:** 0.3
+**Last updated:** 2026-12-29
 
 ## 1. Document status
 
@@ -197,7 +197,7 @@ sequenceDiagram
     SF->>MD: Record outcome event (sessionId, productId, event)
 ```
 
-- **Orchestration location:** Next.js route handlers using Vercel AI SDK (streaming to the browser, provider-agnostic adapter). Medusa owns candidates, session records, config (kill switch, active prompt/model version), and outcome attribution.
+- **Orchestration location:** Next.js route handlers using a direct-fetch Groq adapter (structured JSON extraction/ranking + streamed validated message; no Vercel AI SDK dependency). Medusa owns candidates, session records, config (kill switch, active prompt/model version), and outcome attribution.
 - **Fallback chain:** primary model → secondary model (config) → deterministic ranked list with an "AI is busy" notice. Every step is bounded by timeout and error handling (`AI_SPEC.md`).
 - **Grounding:** cards are rendered from candidate rows returned by Medusa, never from LLM-generated prices/specs. The LLM receives only anonymised requirements and public catalog fields (no customer PII).
 - **Kill switch:** flag stored in Medusa config + cached in Upstash; toggleable in admin without deploy.
@@ -298,7 +298,7 @@ flowchart LR
 | Customer identity/session | Medusa auth | Google OAuth configured through Medusa; no separate user DB |
 | Search index & ranking | Medusa (Postgres) | Storefront only renders results/facets |
 | AI candidates/sessions/config | Medusa custom module | AI orchestrator calls internal store routes |
-| LLM prompting/streaming | Storefront AI route handlers | Uses Vercel AI SDK; no DB access |
+| LLM prompting/streaming | Storefront AI route handlers | Direct-fetch Groq adapter; no DB access |
 | Invoice numbering/PDF | Medusa worker/module | Stored in R2; downloaded via signed URL/proxy |
 | Email templates | Medusa worker/notification module → Resend | Storefront never sends email |
 | Images | R2 + `cdn.klarone.in` | Uploaded via Medusa admin/S3 provider |
@@ -401,3 +401,4 @@ flowchart LR
 |---|---|---|
 | 2026-12-22 | 0.1 | Architecture drafted: components, boundaries, data flows, deployment topology, cross-cutting concerns |
 | 2026-12-22 | 0.2 | OD-X01 resolved at Phase 1 scaffold: monorepo + pnpm workspaces; §5 status, AD-07, OD table updated |
+| 2026-12-29 | 0.3 | Phase 5: orchestration location updated to direct-fetch Groq adapter in storefront AI route handlers; compact ranking candidate payload documented in `AI_SPEC.md` §7.1 |

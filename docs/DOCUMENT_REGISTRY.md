@@ -38,14 +38,14 @@ Single index of Klarone's source-of-truth documents: what each owns, its current
 
 | Document | Status | Version | Owns |
 |---|---|---|---|
-| `docs/TECH_STACK.md` | Approved | 0.3 | Approved stack inventory, costs/free-tier limits, decisions D-01…D-13, tech open decisions |
-| `docs/TECH_SPEC.md` | Approved | 0.2 | System context, component ownership, repo layout, environments/deploy flow, data flows, webhook table, ADRs AD-01…AD-10, architecture open decisions |
+| `docs/TECH_STACK.md` | Approved | 0.4 | Approved stack inventory, costs/free-tier limits, decisions D-01…D-13, tech open decisions |
+| `docs/TECH_SPEC.md` | Approved | 0.3 | System context, component ownership, repo layout, environments/deploy flow, data flows, webhook table, ADRs AD-01…AD-10, architecture open decisions |
 | `docs/DATABASE_SCHEMA.md` | Approved | 0.2 | Medusa core usage, custom modules (`refurb`, `search` as module key `search_custom`, `ai`, `access`, `ops`, `platform`), tables, indexes, access, retention, migrations, data open decisions |
 | `docs/API_SPEC.md` | Approved | 0.1 | Conventions, auth model, Medusa core routes used, custom store/admin routes, AI stream contract, webhooks, error catalogue, rate limits, API open decisions |
 | `docs/AUTHORIZATION_SPEC.md` | Approved | 0.1 | 7 staff roles, 40-key permission catalogue, role→permission matrix, non-staff scopes, enforcement architecture, staff lifecycle, audit log, permission tests |
 | `docs/PAYMENT_SPEC.md` | Approved | 0.1 | Razorpay + COD methods, checkout flow, payment/COD state machines, webhooks/idempotency, refunds matrix, COD remittance/RTO, GST invoice + credit notes, reconciliation, go-live checklist |
 | `docs/SEARCH_SPEC.md` | Approved | 0.1 | Plain-language query understanding, hybrid retrieval + RRF, facets, zero-result handling, enrichment pipeline, synonyms, search insights, search eval |
-| `docs/AI_SPEC.md` | Approved (core, launch-blocking) | 0.1 | AI turn pipeline, discovery-first requirement capture, deterministic candidate engine, LLM ranking/explanation, guardrails, fallback/kill switch, logging/privacy, improvement loop, eval gate, cost caps |
+| `docs/AI_SPEC.md` | Approved (core, launch-blocking) | 0.2 | AI turn pipeline, discovery-first requirement capture, deterministic candidate engine, LLM ranking/explanation, guardrails, fallback/kill switch, logging/privacy, improvement loop, eval gate, cost caps |
 
 ### Cross-doc open-decision index
 
@@ -105,3 +105,4 @@ Klarone intentionally keeps the doc set lean (19 core files + `evals/README.md`)
 |---|---|---|
 | 2026-12-22 | 0.1 | Registry rewritten from template to actual Klarone doc set: statuses, versions, ownership, cross-doc open-decision index, folded template topics |
 | 2026-12-22 | 0.2 | Owner approval pass: all 13 content specs moved Draft → Approved (sign-off recorded in `CHANGELOG.md`) |
+| 2026-12-29 | 0.3 | Phase 5 sync: AI orchestration recorded as direct-fetch Groq adapter (no Vercel AI SDK dependency); `TECH_STACK.md` v0.4, `TECH_SPEC.md` v0.3, `AI_SPEC.md` v0.2 |

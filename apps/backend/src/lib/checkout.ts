@@ -43,6 +43,7 @@ import {
 } from "./razorpay";
 import { sendAutoRefundEmail, sendOrderEmails, type EmailOrderItem } from "./notifications";
 import { trackPurchase } from "./analytics";
+import { recordAiPurchaseOutcome } from "./ai-store";
 
 export interface CheckoutSessionRow {
   id: string;
@@ -688,6 +689,11 @@ async function notifyOrderPlaced(
       amountPaise: input.grandTotalPaise,
       paymentMethod: input.paymentMethod,
       email: String(order.email || input.session.email),
+    });
+    await recordAiPurchaseOutcome(container, {
+      orderId: input.orderId,
+      order,
+      cartId: input.session.cart_id,
     });
     requestInvoicePlaceholder(input.orderId);
   } catch (error) {

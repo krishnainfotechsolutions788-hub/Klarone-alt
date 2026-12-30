@@ -18,6 +18,10 @@ interface AddItemOptions {
   title?: string;
   pricePaise?: number;
   openDrawer?: boolean;
+  /** AI attribution copied onto cart/order metadata (`AI_SPEC.md` §10.3). */
+  aiSessionId?: string | null;
+  aiTurnId?: string | null;
+  productId?: string | null;
 }
 
 interface CartContextValue {
@@ -94,7 +98,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
       try {
         const data = await apiRequest<{ cart: CartView }>("/api/cart/items", {
           method: "POST",
-          body: JSON.stringify({ variant_id: variantId, quantity }),
+          body: JSON.stringify({
+            variant_id: variantId,
+            quantity,
+            ...(options.aiSessionId ? { ai_session_id: options.aiSessionId } : {}),
+            ...(options.aiTurnId ? { ai_turn_id: options.aiTurnId } : {}),
+            ...(options.productId ? { product_id: options.productId } : {}),
+          }),
         });
         setCart(data.cart);
         if (options.openDrawer !== false) setDrawerOpen(true);

@@ -4,9 +4,10 @@ import { useState, useRef, useEffect } from "react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { Menu, ShoppingBag, Search } from "lucide-react";
+import { Menu, ShoppingBag, Search, Sparkles } from "lucide-react";
 import { SearchOverlay } from "@/components/search-overlay";
 import { useCart } from "@/components/cart-provider";
+import { AiChatTrigger } from "@/components/ai/ai-chat-trigger";
 import type { SearchProduct } from "@klarone/shared";
 
 const navigation = [
@@ -113,10 +114,15 @@ export function Header() {
               <Search className="h-5 w-5" />
             </Button>
 
-            <Link href="/recommend" className="hidden sm:flex sm:items-center gap-1.5 text-sm font-medium text-forest-700 hover:text-forest-950">
-              <Search className="h-4 w-4" />
-              AI Recommend
-            </Link>
+            <AiChatTrigger
+              entryPoint="nav"
+              variant="lime"
+              size="sm"
+              className="gap-1.5 font-semibold shadow-none"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              Ask AI
+            </AiChatTrigger>
             <Link href="/compare" className="text-sm font-medium text-forest-700 hover:text-forest-950 px-3 py-2 rounded-full">
               Compare
             </Link>
@@ -169,14 +175,16 @@ export function Header() {
                   </Link>
                 ))}
                 <Separator className="my-4" />
-                <Link
-                  href="/recommend"
-                  className="flex items-center gap-2 text-base font-medium text-forest-700 hover:text-forest-950 px-3 py-3 rounded-full"
+                <AiChatTrigger
+                  entryPoint="nav"
+                  variant="lime"
+                  size="lg"
+                  className="w-full justify-start gap-2 text-base font-semibold"
                   onClick={() => setMobileMenuOpen(false)}
                 >
-                  <Search className="h-5 w-5" />
-                  AI Recommend
-                </Link>
+                  <Sparkles className="h-5 w-5" aria-hidden="true" />
+                  Ask Klarone AI
+                </AiChatTrigger>
                 <Link
                   href="/compare"
                   className="text-base font-medium text-forest-700 hover:text-forest-950 px-3 py-3 rounded-full"

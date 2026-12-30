@@ -31,6 +31,7 @@ export interface MedusaCart {
   shipping_total?: number | string | null;
   tax_total?: number | string | null;
   completed_at?: string | null;
+  metadata?: Record<string, unknown> | null;
   items?: MedusaCartItem[] | null;
   promotions?: { id?: string | null; code?: string | null }[] | null;
 }

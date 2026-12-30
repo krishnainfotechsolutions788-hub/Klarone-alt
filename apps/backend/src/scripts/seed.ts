@@ -32,6 +32,7 @@ import {
   type CatalogWriteProduct,
 } from "../lib/catalog-writer";
 import { REFURB_MODULE } from "../modules/refurb";
+import { seedAiDefaults } from "../lib/ai-store";
 
 const REGION_NAME = "India";
 const STOCK_LOCATION_NAME = "Klarone Warehouse (India)";
@@ -423,6 +424,14 @@ export default async function seed({ container }: ExecArgs) {
         0
       )} variants`
     );
+  }
+
+  // --- AI prompt v1 + runtime config (Phase 5; requires ai migration applied) ---
+  try {
+    const aiSeed = await seedAiDefaults(container);
+    log(`ai prompt seeded=${aiSeed.prompt_seeded} config_keys=${aiSeed.config_keys}`);
+  } catch (error: any) {
+    log(`ai seed skipped: ${error?.message ?? error}`);
   }
 
   log("done");

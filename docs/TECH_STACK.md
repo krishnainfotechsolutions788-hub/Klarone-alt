@@ -1,8 +1,8 @@
 # TECH STACK: Klarone
 
 **Status:** Approved
-**Version:** 0.3
-**Last updated:** 2026-12-22
+**Version:** 0.4
+**Last updated:** 2026-12-29
 
 ## 1. Document status
 
@@ -20,7 +20,7 @@
 **Data:** Neon PostgreSQL with `pg_trgm`, `tsvector`, and `pgvector` for hybrid search.
 **Auth:** Medusa built-in customer and admin auth (email/password + Google OAuth); email-only, no SMS.
 **Payments:** Razorpay (UPI, cards, netbanking) + custom COD workflow; RazorpayX optional for COD payouts.
-**AI:** Vercel AI SDK with provider adapter; Groq free tier for development and the first production month; paid provider after month 1 (open decision). Deterministic SQL filter/rank engine is the base path.
+**AI:** direct-fetch Groq adapter (no Vercel AI SDK dependency; structured JSON calls + streamed validated message); Groq free tier for development and the first production month; paid provider after month 1 (open decision). Deterministic SQL filter/rank engine is the base path.
 **Media:** Cloudflare R2 (zero egress) + Next.js Image.
 **Cache / rate limiting:** Upstash Redis.
 **Email:** Resend (transactional only; no SMS at MVP).
@@ -47,7 +47,7 @@ Cost column legend: **Free** = open-source/unlimited, **Free tier** = free with 
 | Payments (online) | Razorpay | UPI, cards, netbanking; webhooks; refunds | Current API | Paid per txn | No monthly fee; ~2% cards, UPI/netbanking lower (verify current rates); free KYC | Approved |
 | Payments (COD) | Custom COD workflow in Medusa | COD eligibility, fee display, confirmation, delivery OTP by courier, reconciliation | Built in-house | Free (software) | — | Approved |
 | COD refunds / payouts | RazorpayX (or manual bank/UPI) | COD refund transfers | Optional | Paid per payout | ~₹5/payout (verify) | Open decision |
-| AI orchestration | Vercel AI SDK | Provider abstraction, streaming, tool calling | Current stable | Free | Apache-2.0 | Approved |
+| AI orchestration | Direct-fetch Groq adapter (`fetch` + SSE) | Structured JSON extraction/ranking + streamed validated reply; zero extra dependencies | Implemented in Phase 5 | Free | — | Approved (OD-AI01 provisional) |
 | LLM (dev + month 1 production) | Groq free tier | Ranking + explanation over deterministic candidate pool | Pin model IDs in config | Free | Per-model RPM/TPM/RPD limits; no SLA | Approved |
 | LLM (after month 1) | OpenAI / Anthropic / Gemini (paid) | Production ranking + explanation | TBD | Paid | Per-token pricing, model-dependent | **Open decision** |
 | Embeddings (dev) | Gemini free embedding tier | Product embeddings for `pgvector` | Current | Free tier | Rate-limited (verify current limits) | Approved |
@@ -105,9 +105,9 @@ Cost column legend: **Free** = open-source/unlimited, **Free tier** = free with 
 - **COD flow:** eligibility by pincode + value cap, fee shown at checkout, courier collects cash + OTP at delivery, Shiprocket remittance reconciled in admin. COD refunds via RazorpayX or manual bank/UPI transfer.
 - **Open:** exact COD cap/fee, RazorpayX vs manual payouts, Razorpay Medusa provider (community plugin vs custom module).
 
-### D-06 AI orchestration + LLM: Vercel AI SDK + Groq (dev + month 1) — Approved; paid provider after month 1 — Open decision
+### D-06 AI orchestration + LLM: Direct-fetch Groq adapter + Groq (dev + month 1) — Approved; paid provider after month 1 — Open decision
 
-- **Why AI SDK:** provider-agnostic abstraction, streaming, tool calling; switching providers is config, not a refactor.
+- **Why direct fetch (Phase 5):** the orchestrator only needs JSON-mode chat completions and one streamed text reply, so a small `fetch` adapter (`apps/storefront/src/lib/ai/groq.ts`) avoids the extra `ai` SDK dependency while keeping provider/model selection in `ai_config`; switching providers remains a config/adapter change (OD-AI01/OD-AI07 provisional).
 - **Why Groq free tier:** fast inference and no cost during dev and month 1; good for UI iteration.
 - **Mitigations for free-tier risk:** deterministic SQL filter/rank engine is the base path (LLM only ranks/explains top 3 from ≤20 candidates); fallback chain (primary → secondary model → deterministic results); Upstash rate limits + daily token/cost cap; pinned model IDs; kill switch; verify Groq data-retention terms before sending real queries.
 - **Exit trigger:** evals below threshold or 429s above ~1–2% of requests → move to paid earlier.
@@ -239,3 +239,4 @@ Plus: Razorpay transaction fees (~2% cards, UPI/netbanking lower — verify), op
 | 2026-12-22 | 0.1 | Skeleton created |
 | 2026-12-22 | 0.2 | Final decisions recorded with cost status, free-tier limits, rationale, alternatives, open decisions |
 | 2026-12-22 | 0.3 | Added project-local AI skills row (policy and list in `AI_WORKFLOW.md`) |
+| 2026-12-29 | 0.4 | Phase 5: D-06 AI orchestration recorded as direct-fetch Groq adapter (structured JSON calls + streamed validated message, no Vercel AI SDK dependency); OD-AI01 provisional |

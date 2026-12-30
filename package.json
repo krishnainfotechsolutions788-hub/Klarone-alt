@@ -14,7 +14,8 @@
     "test": "pnpm -r --if-present test",
     "dev:storefront": "pnpm --filter @klarone/shared build && pnpm --filter @klarone/storefront dev",
     "dev:backend": "pnpm --filter @klarone/backend dev",
-    "spike:ai": "tsx evals/spike/ai-spike.ts"
+    "spike:ai": "tsx evals/spike/ai-spike.ts",
+    "eval:ai": "tsx evals/ai-run.ts"
   },
   "dependencies": {
     "@klarone/shared": "workspace:*"

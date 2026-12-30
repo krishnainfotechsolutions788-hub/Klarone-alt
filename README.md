@@ -1,7 +1,7 @@
 # Klarone
 
 **Status:** Living
-**Last updated:** 2026-12-28
+**Last updated:** 2026-12-29
 
 India-first ecommerce storefront for **refurbished laptops**, built around a **launch-blocking AI laptop-recommendation agent** that helps buyers who don't know hardware jargon choose by use case (college, gaming, office, editing, lightweight) from real, in-stock inventory.
 
@@ -13,7 +13,8 @@ India-first ecommerce storefront for **refurbished laptops**, built around a **l
 - **Phase 3 local build complete** (search & enrichment): hybrid plain-language search with typo tolerance, semantic recall, facets, zero-result recovery, automated enrichment pipeline. Search schema (`search_document`, `search_synonym`, `search_log`; `pg_trgm` + `pgvector` + HNSW/GIN; weighted `tsv`), embedding provider (Gemini `gemini-embedding-001` @ 768 with timeout/graceful skip), enrichment (subscriber + worker: normalize specs → derive use-case tags → summary → `tsv` → embedding → denormalized columns → `index_version`; manual overrides preserved), query understanding (normalization, unit parsing, synonyms, Hinglish lexicon, constraint mapping; hard filters vs boosts), hybrid retrieval + RRF (keyword + trigram + semantic, boosts, dedupe, sorts), `GET /store/search` + `GET /api/search/suggest` (facets, pagination, URL state, 60/min rate limit, Upstash caching keyed by `index_version`), search UI (header overlay debounced/keyboard/recent/popular, results page, facets, zero-result relax chips + AI CTA, `/search` `noindex, follow`), admin basics (`GET /admin/search/insights`, synonym CRUD, `POST /admin/search/reindex`), 20-query eval (85% pass, target 90%).
 - **Phase 4 local build complete (mock mode)** (cart & checkout): guest cart via Medusa core carts + httpOnly `klarone_cart_id` cookie + cart drawer/page; Indian checkout UI (states/pincodes, optional GSTIN, coupon codes via Medusa promotions, live serviceability + ETA, COD fee/cap eligibility, mock Razorpay Checkout.js flow, failed-payment retry/switch to COD, pending page); Razorpay Orders API + signature verification + raw-body HMAC webhook with `webhook_event` idempotency; COD orders with `pending_confirmation` + fee line + confirmation SLA + auto-cancel job (`cod:auto-cancel`) releasing stock; idempotent browser/webhook prepaid completion with item/stock/price revalidation → full auto-refund + email on cart change; Resend order confirmation + payment receipt emails (deduped via `notification_log`, log-only until key); guest order lookup + confirmation/pending pages; invoice placeholder hook; GA4/PostHog client `dataLayer` baseline. Without provider keys, local runs use mock Razorpay payments/refunds, static pincode serviceability, and log-only email (`docs/STATE.md` Phase 4 notes). Real provider keys + staging test-mode order remain in the deferred checklist (`SVC-05` / `DEPLOY-*`).
 - **Deferred until local build is done:** Vercel, backend hosting deploy, domain/DNS, branch rules, Better Stack, staging/production envs. Checklist: `docs/STATE.md` → "Deferred checklist". R2 uses its `r2.dev` public URL for local/staging; the `cdn.klarone.in` custom domain comes with the domain/DNS work.
-- **Phase 5 (AI recommender v1) is next locally** — no external services from the deferred checklist are required beyond provider keys (`GROQ_API_KEY` for local AI).
+- **Phase 5 local build complete** (AI recommender v1): direct-fetch Groq orchestration (structured JSON extraction/ranking + streamed validated message) with deterministic rule parser, discovery-first scripted questions + Skip, SQL candidate engine over ≤ 20 in-stock laptops, ranking guardrails (ID subset, DB-only card values, numeric/hardware grounding, PII redaction, banned content/prompt-leak, injection/out-of-scope refusal), one corrective retry → secondary model → deterministic fallback, cached kill switch, daily token/cost caps, per-IP + per-session rate limits, streamed `/recommend` chat + slide-over entry points, feedback/outcome attribution (`ai_session_id`/`ai_turn_id` cart metadata), `ai_*` tables + internal routes, ≥ 50-case eval harness and 76-case dataset. 76/76 fallback baseline passed; LLM-on baseline metrics + human usefulness review are recorded in `docs/STATE.md` and `evals/README.md`.
+- **Phase 6 is next locally** — provider keys and staging/hosting items remain in the deferred checklist. No external services from the deferred checklist are required for local Phase 5 beyond `GROQ_API_KEY`.
 
 ## Approved stack (summary)
 
@@ -24,7 +25,7 @@ India-first ecommerce storefront for **refurbished laptops**, built around a **l
 | Database | Neon Postgres (`tsvector` + `pg_trgm` + `pgvector` hybrid search) |
 | Payments | Razorpay (UPI, cards, netbanking) + custom COD workflow; GST-inclusive INR pricing |
 | Logistics | Shiprocket (serviceability, labels, tracking, COD remittance) |
-| AI | Vercel AI SDK + Groq free tier (dev + month 1); deterministic SQL filter/rank base path; paid provider after month 1 (open decision) |
+| AI | Direct-fetch Groq adapter (structured JSON calls + streamed validated message) + Groq free tier (dev + month 1); deterministic SQL filter/rank base path; paid provider after month 1 (open decision) |
 | Email | Resend (email-only; no SMS — courier handles delivery OTP) |
 | Media | Cloudflare R2 (`cdn.klarone.in`) |
 | Cache / rate limits | Upstash Redis |
@@ -88,6 +89,8 @@ Set `MEDUSA_BACKEND_URL`, `MEDUSA_PUBLISHABLE_KEY`, and `KLARONE_INTERNAL_KEY` i
 
 Checkout (Phase 4) lives at `/checkout`; order confirmation/pending/lookup at `/orders/confirmation`, `/orders/pending`, `/orders/lookup` (all `noindex`). With no provider keys in `apps/backend/.env`, checkout runs in **local mock mode**: Razorpay uses a deterministic mock payment modal, serviceability uses a built-in Indian pincode table (`9xxxxx` unserviceable), and emails are recorded as `mock` rows in `notification_log`. Mocks are disabled automatically when `KLARONE_ENV=production`; real keys (`RAZORPAY_*`, `RAZORPAY_WEBHOOK_SECRET`, `SHIPROCKET_*`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`) and `COD_FEE_PAISE`/`COD_CAP_PAISE`/`COD_CONFIRMATION_SLA_HOURS` are documented in `apps/backend/.env.example`.
 
+AI recommender (Phase 5) lives at `/recommend` and via the "Ask Klarone AI" entry points (header, home band, PDP, search zero-result). Set `GROQ_API_KEY` in `apps/storefront/.env.local` for live LLM ranking/explanation; without it (or when the kill switch is ON, a daily cap is reached, or the provider fails) the same UI returns deterministic rule-based matches with an explicit notice. `GROQ_API_KEY` is server-only (never `NEXT_PUBLIC_`). In `apps/backend`, run `pnpm --filter @klarone/backend seed` (or `medusa exec` the AI seed helper) after migrations to seed prompt v1 + default config; the kill switch and daily token/cost caps live in `ai_config`. Run the eval harness with `pnpm eval:ai -- --mode llm --pace-ms 500 --label llm-v1` or `--mode fallback` (see `evals/README.md`); the dataset is `evals/dataset/v1.jsonl` (76 cases) and the runner writes gitignored artifacts to `evals/results/`. Local DNS note: `*.aws.neon.tech` needs the temporary preload noted in `docs/STATE.md`.
+
 ### Backend (Medusa v2)
 
 Requires a Postgres database (Neon dev branch; Docker is not assumed on this machine).
@@ -95,12 +98,12 @@ Requires a Postgres database (Neon dev branch; Docker is not assumed on this mac
 ```bash
 cp apps/backend/.env.example apps/backend/.env   # set DATABASE_URL, JWT_SECRET, COOKIE_SECRET, KLARONE_INTERNAL_KEY
 pnpm --filter @klarone/backend db:migrate        # core + custom module migrations
-pnpm --filter @klarone/backend seed              # products/variants + R2 images + Phase 4 payments/shipping setup (idempotent)
+pnpm --filter @klarone/backend seed              # products/variants + R2 images + Phase 4 payments/shipping + Phase 5 AI prompt/config (idempotent)
 pnpm --filter @klarone/backend import:catalog    # CSV validation report + import (10 rows, 2 intentional errors)
 pnpm dev:backend                                 # http://localhost:9000, health at /health, admin at /app
 ```
 
-The six custom modules are registered in `apps/backend/medusa-config.ts`; Phase 2 added `refurb` models (`refurb_grade`, `refurb_product_profile`, `refurb_variant_profile`) and `platform` import models (`import_job`, `import_row_error`), Phase 3 added `search` models (`search_document`, `search_synonym`, `search_log`), and Phase 4 added `ops` checkout models (`order_tax_details`, `order_operations`, `cod_remittance`, `cod_remittance_order`, `document_sequence`, `invoice`, `credit_note`, `checkout_session`, `notification_log`, `shiprocket_pincode_cache`) plus `platform.webhook_event`. Remaining modules gain models in their owning phases (`apps/backend/src/modules/README.md`). On Windows machines where the local DNS resolver refuses `*.aws.neon.tech`, run Medusa commands with the temporary preload noted in `docs/STATE.md`.
+The six custom modules are registered in `apps/backend/medusa-config.ts`; Phase 2 added `refurb` models (`refurb_grade`, `refurb_product_profile`, `refurb_variant_profile`) and `platform` import models (`import_job`, `import_row_error`), Phase 3 added `search` models (`search_document`, `search_synonym`, `search_log`), Phase 4 added `ops` checkout models (`order_tax_details`, `order_operations`, `cod_remittance`, `cod_remittance_order`, `document_sequence`, `invoice`, `credit_note`, `checkout_session`, `notification_log`, `shiprocket_pincode_cache`) plus `platform.webhook_event`, and Phase 5 added the `ai` models (`ai_session`, `ai_turn`, `ai_message`, `ai_feedback`, `ai_outcome_event`, `ai_eval_case`, `ai_eval_run`, `ai_prompt_version`, `ai_config`, `ai_usage_daily`). Remaining modules gain models in their owning phases (`apps/backend/src/modules/README.md`). On Windows machines where the local DNS resolver refuses `*.aws.neon.tech`, run Medusa commands with the temporary preload noted in `docs/STATE.md`.
 
 Phase 4 scripts: `pnpm --filter @klarone/backend cod:auto-cancel` cancels COD orders past their confirmation SLA and releases reserved stock (also registered as the `*/15 * * * *` Medusa scheduled job `klarone-cod-auto-cancel`). Ensure `apps/backend/.env` has `KLARONE_ENV` unset or `development` for local mock mode.
 

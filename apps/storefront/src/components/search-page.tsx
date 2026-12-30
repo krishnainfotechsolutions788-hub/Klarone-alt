@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetTrigger, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { ProductCard } from "@/components/product-card";
+import { AiChatTrigger } from "@/components/ai/ai-chat-trigger";
 import {
   SearchResponse,
   SearchProduct,
@@ -67,7 +68,8 @@ export function SearchPage() {
   const searchParams = useSearchParams();
 
   // Parse URL params
-  const initialQuery = searchParams.get("q") ?? "";
+  const urlQuery = searchParams.get("q") ?? "";
+  const initialQuery = urlQuery;
   const sortParam = searchParams.get("sort") ?? "";
   const validSorts = SEARCH_SORT_OPTIONS.map((s) => s.value) as SearchSort[];
   const initialSort = validSorts.includes(sortParam as SearchSort)
@@ -77,7 +79,7 @@ export function SearchPage() {
 
   // State
   const [query, setQuery] = useState(initialQuery);
-  const [debouncedQuery] = useDebounce(query, DEBOUNCE_MS);
+  const debouncedQuery = useDebounce(query, DEBOUNCE_MS);
   const [sort, setSort] = useState(initialSort);
   const [selectedFacets, setSelectedFacets] = useState<Record<string, string[]>>({});
   const [response, setResponse] = useState<SearchResponse | null>(null);
@@ -88,6 +90,8 @@ export function SearchPage() {
   const [overlayResults, setOverlayResults] = useState<SearchProduct[]>([]);
   const [overlayLoading, setOverlayLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const lastSyncedUrlQueryRef = useRef(urlQuery);
+  const lastSearchSignatureRef = useRef<string | null>(null);
 
   // Initialize selected facets from URL
   useEffect(() => {
@@ -99,10 +103,23 @@ export function SearchPage() {
         facets[facetKey].push(value);
       }
     }
-    // Sync facet state from the URL (e.g. browser back/forward).
+    // Sync facet state from the URL (e.g. browser back/forward). Keep the
+    // previous object when the parsed facets are unchanged to avoid refetch loops.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSelectedFacets(facets);
+    setSelectedFacets((prev) =>
+      JSON.stringify(prev) === JSON.stringify(facets) ? prev : facets
+    );
   }, [searchParams]);
+
+  // Sync the query box when navigation changes the URL query (header search,
+  // back/forward) without overriding what the shopper is currently typing.
+  useEffect(() => {
+    if (urlQuery === lastSyncedUrlQueryRef.current) return;
+    lastSyncedUrlQueryRef.current = urlQuery;
+    lastSearchSignatureRef.current = null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setQuery(urlQuery);
+  }, [urlQuery]);
 
   // Build search URL
   const buildUrl = useCallback(
@@ -163,7 +180,13 @@ export function SearchPage() {
           setOverlayResults(data.products ?? []);
         } else {
           setResponse(data);
-          router.replace(buildUrl(params), { scroll: false });
+          // Only persist meaningful search state in the URL (not internal
+          // facets/limit params). buildUrl appends active facet_* params.
+          const urlParams: Record<string, string | undefined> = {};
+          if (searchQuery) urlParams.q = searchQuery;
+          if (sort !== "relevance") urlParams.sort = sort;
+          lastSyncedUrlQueryRef.current = searchQuery;
+          router.replace(buildUrl(urlParams), { scroll: false });
         }
       } catch (err: unknown) {
         if (!isOverlay) {
@@ -177,14 +200,15 @@ export function SearchPage() {
     [sort, selectedFacets, router, pathname, buildUrl]
   );
 
-  // Search on debounced query change
+  // Search when the debounced query, sort or facets settle. The signature
+  // guard prevents duplicate fetches from router.replace URL updates.
+  const searchSignature = `${debouncedQuery}\u0000${sort}\u0000${JSON.stringify(selectedFacets)}`;
   useEffect(() => {
-    if (debouncedQuery !== query) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      fetchSearch(debouncedQuery);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedQuery, fetchSearch]);
+    if (!debouncedQuery.trim()) return;
+    if (lastSearchSignatureRef.current === searchSignature) return;
+    lastSearchSignatureRef.current = searchSignature;
+    void fetchSearch(debouncedQuery);
+  }, [searchSignature, debouncedQuery, fetchSearch]);
 
   // Handle facet toggle
   const toggleFacet = (facet: string, value: string | number) => {
@@ -336,14 +360,16 @@ export function SearchPage() {
             </div>
           )}
 
-          <Button
+          <AiChatTrigger
+            entryPoint="search"
             size="lg"
+            prefill={query}
+            pageContext={{ source: "search_zero_result", query }}
             className="w-full md:w-auto gap-2"
-            onClick={() => router.push(`/recommend?q=${encodeURIComponent(query)}`)}
           >
-            <Search className="h-4 w-4" />
+            <Search className="h-4 w-4" aria-hidden="true" />
             Ask Klarone AI
-          </Button>
+          </AiChatTrigger>
         </div>
       </div>
     );
@@ -541,9 +567,20 @@ export function SearchPage() {
               ) : (
                 <div className="text-center py-12">
                   <p className="text-forest-600">No products match your filters.</p>
-                  <Button variant="outline" className="mt-4" onClick={handleClearFilters}>
-                    Clear all filters
-                  </Button>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <Button variant="outline" onClick={handleClearFilters}>
+                      Clear all filters
+                    </Button>
+                    <AiChatTrigger
+                      entryPoint="search"
+                      variant="lime"
+                      prefill={query || "Help me find a laptop"}
+                      pageContext={{ source: "search_no_filter_match", query }}
+                    >
+                      <Search className="h-4 w-4" aria-hidden="true" />
+                      Ask Klarone AI
+                    </AiChatTrigger>
+                  </div>
                 </div>
               )}
 
