@@ -3,6 +3,7 @@ import { requireInternalKey } from "../../../../lib/internal-key";
 import { bodyOf, handleRouteError, sendError, stringField } from "../../../../lib/api";
 import { enforceRateLimit } from "../../../../lib/rate-limit";
 import { lookupGuestOrder } from "../../../../lib/checkout";
+import { signGuestLookupToken } from "../../../../lib/auth-tokens";
 
 /**
  * POST /store/orders/lookup (internal)
@@ -23,8 +24,11 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       return;
     }
     const summary = await lookupGuestOrder(req.scope, { orderId, email });
+    // Short-lived guest token (30 min) lets the guest view the invoice and
+    // raise a cancellation request without creating an account (`API_SPEC.md` §5.3).
+    const lookupToken = signGuestLookupToken(summary.order_id);
     res.setHeader("Cache-Control", "no-store");
-    res.status(200).json(summary);
+    res.status(200).json({ ...summary, lookup_token: lookupToken });
   } catch (error) {
     handleRouteError(req, res, error);
   }

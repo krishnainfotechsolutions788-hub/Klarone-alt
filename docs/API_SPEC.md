@@ -1,8 +1,8 @@
 # API SPEC: Klarone
 
 **Status:** Approved
-**Version:** 0.1
-**Last updated:** 2026-12-22
+**Version:** 0.2
+**Last updated:** 2026-12-30
 
 ## 1. Document status
 
@@ -37,7 +37,12 @@
 | Webhooks | Provider signature verification (raw body) | No Medusa auth; unsigned/invalid requests rejected |
 | Medusa → storefront revalidate | `x-klarone-revalidate-secret` header | `/api/revalidate` only |
 
-- **Customer auth routes (Medusa core, proxied by storefront):** `POST /auth/customer/emailpass`, register, Google OAuth start/callback, password reset, email verification, token refresh (`/auth/token/refresh`). Exact route names confirmed at scaffold.
+- **Customer auth routes (Medusa core, proxied by storefront):** `POST /auth/customer/emailpass`, `POST /auth/customer/emailpass/register`, `POST /auth/customer/emailpass/reset-password`, `POST /auth/customer/emailpass/update`, Google OAuth start (`POST /auth/customer/google`) / callback (`GET /auth/customer/google/callback`), provider list (`GET /auth/customer/providers`), token refresh (`POST /auth/token/refresh`). Verified against Medusa 2.25.1.
+  - Storefront session cookie: `klarone_session`, httpOnly, Secure in production, SameSite=Lax, 24 h; the JWT never reaches browser JS.
+  - Email/password register flow: actorless register token → `POST /store/customers` (associates customer) → login again for a token carrying the customer actor id. A verification email is sent best-effort (24 h signed link).
+  - Google OAuth is enabled only when `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_CALLBACK_URL` are all set on the backend; the login/register pages hide the Google button otherwise. Storefront callback is `GET /api/auth/google/callback`, which calls Medusa's `GET /auth/customer/google/callback` (not `/auth/customer/google`).
+  - Password reset uses Medusa's `auth.password_reset` event → storefront subscriber emails `${KLARONE_STOREFRONT_URL or site URL}/account/reset-password?token=…` (15 min, single use). Requests always return `202` (no account enumeration).
+  - `POST /store/carts/:id/customer` (guest cart merge on login/register) takes a strict empty body `{}` — never send `additional_data`.
 - **Admin auth routes:** Medusa admin login/token refresh; no separate password store.
 - **No API keys for customers.** The earlier "admin API key + basic auth" idea is replaced by Cloudflare Access + Medusa admin auth + RBAC.
 
@@ -280,15 +285,30 @@ Response `200`:
 ```json
 { "order_id": "order_...", "email": "buyer@example.com" }
 ```
-→ `200` order summary (status, items, totals, payment method, invoice availability, tracking placeholder) or `404 NOT_FOUND` (same response for wrong email, rate-limited).
+→ `200` order summary (status, items, totals, payment method, invoice availability, tracking placeholder) **plus `lookup_token`** (Phase 6; HS256 JWT `{ purpose: "guest_lookup", order_id }`, 30 min TTL, secret `LOOKUP_TOKEN_SECRET || JWT_SECRET`) or `404 NOT_FOUND` (same response for wrong email, rate-limited). The token authenticates guest cancel-request and invoice endpoints only for that order.
 
-**`POST /store/orders/:orderId/cancel-request`** — customer-authenticated or guest lookup token. Body `{ reason, notes? }` → `201 { request_id, status: "requested" }`. Only allowed before dispatch (policy `TBD`).
+**`POST /store/orders/:orderId/cancel-request`** — customer-authenticated or guest lookup token. Body `{ reason, notes? }` → `201 { request_id, status: "requested" }`. Only allowed before dispatch (policy `OD-P02` provisional); duplicate open cancel → `409 CONFLICT` (`details.reason = "already_requested"`). `reason` free-form ≤ 120 chars; `notes` ≤ 1000.
 
-**`POST /store/orders/:orderId/return-request`** — customer-authenticated. Body `{ reason_code, notes?, photo_object_keys?: [] }` → `201 { request_id, status: "requested" }`.
+**`POST /store/orders/:orderId/return-request`** — customer-authenticated. Body `{ reason_code, notes?, photo_object_keys?: [] }` → `201 { request_id, status: "requested" }`. `reason_code` enum (`RETURN_REQUEST_REASON_VALUES`); allowed once order is confirmed prepaid/paid or COD confirmed/shipped/delivered/remittance_pending/settled; max 5 photo keys each starting `returns/<orderId>/`; duplicate open return → `409 CONFLICT`.
 
-**`GET /store/orders/:orderId/invoice`** — customer-authenticated (or guest lookup token). → `200 { invoice_number, issued_at, url, expires_at }` (short-lived signed R2 URL).
+**`GET /store/orders/:orderId/invoice`** — customer-authenticated (or guest lookup token). → `200 { invoice_number, issued_at, url, expires_at }` (short-lived signed R2 URL, 15 min). `404 NOT_FOUND` when no invoice has been issued yet (COD before confirmation); `409`/`403` as appropriate. Prepaid invoices are issued on order placement; COD invoices on confirmation (`confirmCodOrder`).
 
-**`POST /store/uploads/return-photo`** — returns `{ upload_url, object_key, expires_at }` for a presigned R2 PUT (content-type/size restricted). Availability at MVP is `TBD` (OD-A06).
+**`POST /store/uploads/return-photo`** — returns `{ upload_url, object_key, expires_at }` for a presigned R2 PUT (content-type JPEG/PNG/WebP; max 5 per return request; OD-A06 provisional). Authenticated; customer must own the order; key prefix `returns/<orderId>/`.
+
+### 5.4 Accounts, auth helpers, and order ownership (Phase 6, internal)
+
+All routes require `x-klarone-internal-key`; customer-token routes also require `Authorization: Bearer <customer JWT>` (actor `customer`).
+
+| Method & path | Auth | Purpose → Response |
+|---|---|---|
+| `GET /store/account/me` | customer token | Profile with `email_verified` → `{ customer }` |
+| `GET /store/account/orders` | customer token | Order history summaries (newest first, `?limit=` max 100) → `{ orders }` |
+| `GET /store/account/orders/:orderId` | customer token | Order detail + invoice placeholder + `return_requests`, `can_cancel`, `can_return`; `403 FORBIDDEN` for other customers' orders |
+| `POST /store/auth/verify-email/request` | customer token | Sends/resends 24 h verification email → `{ already_verified, sent }` |
+| `POST /store/auth/verify-email/confirm` | signed token | Body `{ token }` → `{ customer_id, email, verified: true }` |
+| `POST /store/auth/google/complete` | actorless auth-identity Bearer token | Links/creates the customer for a first-time Google identity → `{ associated: true, already_associated, customer_id }`; storefront then calls `POST /auth/token/refresh` to get a customer-actor token |
+
+Invoice PDFs live in R2 under `invoices/<FY>/<safe invoice number>.pdf` and are only served via short-lived presigned GET URLs (never public). Provisional seller/GST configuration (`OD-002`, `OD-004`) comes from `KLARONE_SELLER_*`, `KLARONE_GST_*`, `KLARONE_INVOICE_*` env vars; production refuses to issue invoices without explicit seller values (`SELLER_CONFIG_MISSING`).
 
 ## 6. Storefront routes (Next.js `/api/*`)
 
@@ -298,11 +318,19 @@ Response `200`:
 | `POST /api/ai/feedback` | Public, rate-limited | Thumbs up/down | Proxies `/store/ai/sessions/:id/feedback` |
 | `POST /api/ai/outcome` | Public, rate-limited | Click/add-to-cart/purchase events | Proxies `/store/ai/outcomes`; `202` |
 | `GET /api/search/suggest?q=` | Public, rate-limited | Instant search overlay | Top 5 results + suggestions from `/store/search` |
-| `POST /api/auth/login` | Public, rate-limited | Customer login | `{ email, password }` → sets httpOnly session cookie; merges guest cart; `401` on bad credentials |
-| `POST /api/auth/register` | Public, rate-limited | Customer registration | `{ email, password, first_name, last_name }` → sends verification email |
+| `POST /api/auth/login` | Public, rate-limited | Customer login | `{ email, password }` → sets httpOnly `klarone_session` cookie; merges guest cart; `401` on bad credentials |
+| `POST /api/auth/register` | Public, rate-limited | Customer registration | `{ email, password, first_name, last_name }` → sets session cookie, merges guest cart, sends verification email (best-effort); duplicate → `409 CONFLICT` |
 | `POST /api/auth/logout` | Customer | Clear session | `204` (revokes session + clears cookie) |
-| `GET /api/auth/google` + `GET /api/auth/google/callback` | Public | Google OAuth via Medusa | Redirects; sets cookie |
-| `POST /api/auth/forgot-password` / `POST /api/auth/reset-password` | Public, rate-limited | Password reset via email link | `202` always (no account enumeration) |
+| `GET /api/auth/google` + `GET /api/auth/google/callback` | Public | Google OAuth via Medusa | Redirects to Google; callback completes login, merges cart, sets cookie (`/account/login?error=google_failed` on failure); unavailable → redirect with notice |
+| `POST /api/auth/forgot-password` / `POST /api/auth/reset-password` | Public, rate-limited | Password reset via email link | Forgot: `{ email }` → `202 { accepted: true }` always (no enumeration). Reset: `{ token, password }` → `200 { reset: true }` |
+| `POST /api/auth/verify-email` / `POST /api/auth/verify-email/confirm` | Customer session / public signed token | Resend / confirm email verification | Resend → `{ already_verified, sent }`; confirm `{ token }` → `{ customer_id, email, verified: true }` |
+| `GET/POST /api/account/me` | Customer session | Read / update profile (`first_name`, `last_name`, `phone`) | Returns `{ customer }`; updates rate-limited 30/min |
+| `GET/POST /api/account/addresses`; `POST/DELETE /api/account/addresses/:id` | Customer session | Address book (via Medusa core `/store/customers/me/addresses`) | Returns `{ addresses }` |
+| `GET /api/account/orders` / `GET /api/account/orders/:orderId` | Customer session | Order history / detail with requests + `can_cancel`/`can_return` | Ownership enforced server-side (`403 FORBIDDEN`) |
+| `GET /api/account/orders/:orderId/invoice` | Customer session | Signed invoice PDF link | `200 { invoice_number, issued_at, url, expires_at }` |
+| `POST /api/account/orders/:orderId/return-request` / `return-photo` | Customer session | Return request / presigned photo upload | `201 { request_id, status }` / `200 { upload_url, object_key, expires_at }` |
+| `POST /api/orders/lookup` | Public, rate-limited | Guest lookup (proxied) | `200` summary + `lookup_token`, or generic `404` |
+| `GET /api/orders/:orderId/invoice`; `POST /api/orders/:orderId/cancel-request` | Guest lookup token (`Authorization: Bearer`) or customer session | Guest invoice link / cancellation request | `200` signed link / `201 { request_id, status }` |
 | `POST /api/revalidate` | Medusa secret | Expire ISR cache tags | `{ tags: string[], paths?: string[] }` → `200 { revalidated: [...] }` |
 | `GET /api/health` | Public | Storefront liveness | `200 { status: "ok", version }` |
 
@@ -434,7 +462,9 @@ Standard error body:
 | `/api/ai/feedback`, `/api/ai/outcome` | 60/min | Per IP |
 | `/store/search`, `/api/search/suggest` | 60/min | Per IP |
 | `/store/shipping/serviceability` | 30/min | Per IP |
-| Auth login/register/forgot-password | 10/min | Per IP + per email throttle |
+| Auth login/register/forgot-password/reset-password/verify-email | 10/min | Per IP + per email throttle (`rl:auth:<name>:ip:<ip>`, `rl:auth:<name>:email:<email>`) |
+| Return-photo presign (`/api/account/orders/:orderId/return-photo`) | 30/min | Per IP |
+| Account profile/address updates | 30/min | Per IP |
 | Checkout order creation | 10/min | Per IP / session |
 | Custom admin routes | 300/min per user | Per admin user (RBAC still applies) |
 | Webhooks | Not rate-limited; signature-verified and idempotent | Provider |

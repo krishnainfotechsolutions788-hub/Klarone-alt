@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { Menu, ShoppingBag, Search, Sparkles } from "lucide-react";
+import { Menu, ShoppingBag, Search, Sparkles, UserRound } from "lucide-react";
 import { SearchOverlay } from "@/components/search-overlay";
 import { useCart } from "@/components/cart-provider";
 import { AiChatTrigger } from "@/components/ai/ai-chat-trigger";
@@ -126,6 +126,14 @@ export function Header() {
             <Link href="/compare" className="text-sm font-medium text-forest-700 hover:text-forest-950 px-3 py-2 rounded-full">
               Compare
             </Link>
+            <Link
+              href="/account"
+              className="rounded-full p-2 text-forest-700 transition-colors hover:bg-muted hover:text-forest-950"
+              aria-label="Your account"
+              title="Your account"
+            >
+              <UserRound className="h-5 w-5" />
+            </Link>
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
@@ -191,6 +199,13 @@ export function Header() {
                   onClick={() => setMobileMenuOpen(false)}
                 >
                   Compare
+                </Link>
+                <Link
+                  href="/account"
+                  className="inline-flex items-center gap-2 text-base font-medium text-forest-700 hover:text-forest-950 px-3 py-3 rounded-full"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  <UserRound className="h-5 w-5" /> Account
                 </Link>
               </nav>
               </SheetContent>

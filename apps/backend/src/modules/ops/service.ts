@@ -7,13 +7,15 @@ import {
   DocumentSequence,
   Invoice,
   CreditNote,
+  ReturnRequest,
   CheckoutSession,
   NotificationLog,
 } from "./models";
 
 /**
  * Orders/COD/invoicing module (`DATABASE_SCHEMA.md` §5.5).
- * Models for order tax details, COD operations, remittances, invoices, credit notes.
+ * Models for order tax details, COD operations, remittances, invoices, credit notes,
+ * and customer post-purchase requests.
  */
 class OpsModuleService extends MedusaService({
   OrderTaxDetails,
@@ -23,6 +25,7 @@ class OpsModuleService extends MedusaService({
   DocumentSequence,
   Invoice,
   CreditNote,
+  ReturnRequest,
   CheckoutSession,
   NotificationLog,
 }) {}

@@ -5,5 +5,6 @@ export { CodRemittanceOrder } from "./cod-remittance-order";
 export { DocumentSequence } from "./document-sequence";
 export { Invoice } from "./invoice";
 export { CreditNote } from "./credit-note";
+export { ReturnRequest } from "./return-request";
 export { CheckoutSession } from "./checkout-session";
 export { NotificationLog } from "./notification-log";

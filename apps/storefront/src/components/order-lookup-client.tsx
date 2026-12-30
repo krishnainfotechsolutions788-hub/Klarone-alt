@@ -2,10 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import { AlertCircle, Loader2, PackageSearch } from "lucide-react";
-import { isValidEmail, type OrderSummary } from "@klarone/shared";
+import { isValidEmail, type OrderLookupResponse, type OrderSummary } from "@klarone/shared";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
-import { rememberOrderEmail } from "@/lib/order-session";
-import { OrderSummaryCard } from "@/components/order-summary-card";
+import { rememberLookupToken, rememberOrderEmail } from "@/lib/order-session";
+import { GuestOrderActions } from "@/components/order-guest-actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -21,6 +21,7 @@ export function OrderLookupClient() {
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [order, setOrder] = useState<OrderSummary | null>(null);
+  const [lookupToken, setLookupToken] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -39,11 +40,15 @@ export function OrderLookupClient() {
 
     setLoading(true);
     try {
-      const data = await apiRequest<OrderSummary>("/api/orders/lookup", {
+      const data = await apiRequest<OrderLookupResponse>("/api/orders/lookup", {
         method: "POST",
         body: JSON.stringify({ order_id: id, email: normalizedEmail }),
       });
       setOrder(data);
+      setLookupToken(data.lookup_token ?? null);
+      if (data.lookup_token) {
+        rememberLookupToken(data.order_id, data.lookup_token);
+      }
       rememberOrderEmail(data.order_id, normalizedEmail, data.payment_method);
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 404) {
@@ -71,6 +76,7 @@ export function OrderLookupClient() {
             size="sm"
             onClick={() => {
               setOrder(null);
+              setLookupToken(null);
               setError(null);
               setNotFound(false);
             }}
@@ -78,7 +84,7 @@ export function OrderLookupClient() {
             Look up another order
           </Button>
         </div>
-        <OrderSummaryCard order={order} />
+        <GuestOrderActions order={order} lookupToken={lookupToken} />
         <div className="rounded-xl border border-sage-200 bg-white px-4 py-3 text-xs text-forest-600">
           Can&apos;t see an update? Email us at{" "}
           <a

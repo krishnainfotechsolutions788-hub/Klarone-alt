@@ -48,6 +48,31 @@ export function getOrderEmail(orderId: string): string | null {
   return null;
 }
 
+/**
+ * Short-lived guest lookup token (30 min) returned by order lookup. Kept in
+ * sessionStorage for this tab only; it authorizes guest invoice + cancellation
+ * requests via `Authorization: Bearer <lookup_token>`.
+ */
+export function rememberLookupToken(orderId: string, token: string): void {
+  if (typeof window === "undefined") return;
+  const trimmed = token.trim();
+  if (!trimmed) return;
+  try {
+    window.sessionStorage.setItem(`klarone_lookup_token:${orderId}`, trimmed);
+  } catch {
+    // ignore blocked storage; the guest can look up the order again.
+  }
+}
+
+export function getLookupToken(orderId: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage.getItem(`klarone_lookup_token:${orderId}`);
+  } catch {
+    return null;
+  }
+}
+
 export function rememberSessionEmail(sessionId: string, email: string): void {
   if (typeof window === "undefined") return;
   const normalized = email.trim().toLowerCase();

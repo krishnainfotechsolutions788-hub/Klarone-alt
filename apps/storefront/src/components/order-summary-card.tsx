@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   CheckCircle2,
   Clock,
@@ -74,7 +75,14 @@ function formatDate(iso: string): string {
   }).format(date);
 }
 
-export function OrderSummaryCard({ order }: { order: OrderSummary }) {
+export function OrderSummaryCard({
+  order,
+  invoiceAction,
+}: {
+  order: OrderSummary;
+  /** Optional client-side invoice control (signed URL fetch) replacing the default link. */
+  invoiceAction?: ReactNode;
+}) {
   const tone = orderStatusTone(order);
   const statusText = orderStatusLabel(order);
   const payableOnDelivery =
@@ -297,7 +305,9 @@ export function OrderSummaryCard({ order }: { order: OrderSummary }) {
             <p className="flex items-center gap-2 text-sm font-medium text-forest-950">
               <FileText className="h-4 w-4 text-forest-600" /> GST invoice
             </p>
-            {order.invoice.available && order.invoice.invoice_number ? (
+            {invoiceAction !== undefined ? (
+              invoiceAction
+            ) : order.invoice.available && order.invoice.invoice_number ? (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-forest-700">
                 <span>
                   Invoice {order.invoice.invoice_number}

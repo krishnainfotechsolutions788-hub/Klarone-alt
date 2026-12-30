@@ -1,8 +1,8 @@
 # DATABASE SCHEMA: Klarone
 
 **Status:** Approved
-**Version:** 0.2
-**Last updated:** 2026-12-22
+**Version:** 0.3
+**Last updated:** 2026-12-30
 
 ## 1. Document status
 
@@ -449,9 +449,9 @@ erDiagram
 | Column | Type | Notes |
 |---|---|---|
 | `doc_type` | text | `invoice` / `credit_note` |
-| `financial_year` | text | e.g. `2026-27` |
-| `prefix` | text | e.g. `KLRN/26-27/` |
-| `next_number` | integer | Incremented inside a locked transaction |
+| `financial_year` | text | Full Indian FY, e.g. `2026-2027` (April–March, IST) |
+| `prefix` | text | Number prefix without year, e.g. `KLRN` (number format `KLRN/26-27/0001`; 4-digit zero-padded) |
+| `next_number` | integer | Incremented inside a locked transaction (`document_sequence` row lock + advisory lock `klarone:invoice-order:<orderId>` inside a pg transaction; gap-free) |
 | `updated_at` | timestamptz | |
 | PK | `(doc_type, financial_year)` | |
 
@@ -459,19 +459,19 @@ erDiagram
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | text PK | |
-| `invoice_number` | text UNIQUE | From `document_sequence` |
+| `id` | text PK | `inv_<24 hex>` |
+| `invoice_number` | text UNIQUE | From `document_sequence` (e.g. `KLRN/26-27/0001`) |
 | `order_id` | text UNIQUE FK → Medusa order | One invoice per order at MVP |
-| `invoice_date` | date | |
-| `place_of_supply_state_code` | text | |
-| `seller_legal_name`, `seller_gstin`, `seller_address` | text | Snapshot at issue |
-| `buyer_name`, `buyer_address`, `buyer_gstin` | text | Snapshot at issue |
-| `line_items` | jsonb | Description, HSN, qty, unit price, taxable value, tax rate |
+| `invoice_date` | timestamptz (model `dateTime`) | Issue date in IST |
+| `place_of_supply_state_code` | text | From shipping address state |
+| `seller_legal_name`, `seller_gstin`, `seller_address` | text | Snapshot at issue. Provisional local defaults until OD-004 (`Klarone (Provisional Seller - OD-004)`, GSTIN `27AAAPL1234A1ZI`, Maharashtra 27); env overrides `KLARONE_SELLER_LEGAL_NAME/GSTIN/ADDRESS/STATE_CODE`; production throws `SELLER_CONFIG_MISSING` when absent |
+| `buyer_name`, `buyer_address`, `buyer_gstin` | text | Snapshot at issue (`buyer_gstin` nullable) |
+| `line_items` | jsonb | Description, HSN, qty, unit price, taxable value, tax rate, CGST/SGST/IGST split; includes shipping (HSN 996812) and COD fee lines when applicable; GST-inclusive allocation after discounts |
 | `taxable_value_paise` | integer | |
-| `cgst_paise`, `sgst_paise`, `igst_paise` | integer | As applicable |
-| `total_paise` | integer | |
-| `tax_rate_pct` | numeric(5,2) | `TBD` with CA (OD-002) |
-| `pdf_object_key` | text | R2 key |
+| `cgst_paise`, `sgst_paise`, `igst_paise` | integer | Intra-state (seller state = place of supply) → CGST+SGST; else IGST. Provisional 18% GST-inclusive rate (`KLARONE_GST_TAX_RATE_PCT`, `KLARONE_GST_SCHEME`); `margin` scheme throws `GST_MARGIN_SCHEME_NOT_CONFIGURED` (OD-002) |
+| `total_paise` | integer | GST-inclusive order total |
+| `tax_rate_pct` | numeric | `TBD` with CA (OD-002); provisional 18 |
+| `pdf_object_key` | text | R2 key `invoices/<FY>/<safe invoice number>.pdf` (e.g. `invoices/2026-2027/KLRN-26-27-0001.pdf`) |
 | `status` | text | `issued` / `cancelled` |
 | `issued_at` | timestamptz | |
 | `created_at` | timestamptz | |
@@ -497,17 +497,19 @@ erDiagram
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | text PK | |
+| `id` | text PK | `req_<24 hex>` |
 | `order_id` | text FK | |
-| `customer_id` | text | Nullable for guest orders handled by support |
-| `reason_code` | text | e.g. `damaged_on_arrival`, `wrong_item`, `not_as_described`, `other` |
-| `notes` | text | Customer description |
-| `photo_object_keys` | text[] | Optional uploaded evidence in R2 |
+| `customer_id` | text | Nullable for guest orders handled by support; set to the order's customer when known |
+| `request_type` | text | `cancel` (before dispatch; guest lookup token or customer auth) / `return` (customer auth; after confirmed/delivered) — Phase 6 addition |
+| `reason_code` | text | Cancel: free-form reason string (≤120 chars; UI list `CANCEL_REQUEST_REASONS`). Return: enum `damaged_on_arrival`, `wrong_item`, `not_as_described`, `defective`, `missing_accessory`, `other` (`RETURN_REQUEST_REASON_VALUES`) |
+| `notes` | text | Customer description (optional) |
+| `photo_object_keys` | jsonb | Optional uploaded evidence in R2 (`returns/<orderId>/...`, max 5 keys, presigned PUT via `/store/uploads/return-photo`) |
 | `status` | text | `requested` / `approved` / `rejected` / `received` / `refunded` / `closed` |
 | `decided_by` | text | Admin user ID |
 | `decided_at` | timestamptz | |
 | `medusa_return_id` | text | Link to Medusa return when created |
 | `created_at`, `updated_at` | timestamptz | |
+| Unique index | partial | `UQ_return_request_open` on `(order_id, request_type)` where status in (`requested`, `approved`, `received`) — one open request per type per order |
 
 **`refund_detail`** — refund execution details (extends Medusa refund).
 

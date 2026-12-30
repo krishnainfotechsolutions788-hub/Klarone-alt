@@ -44,6 +44,7 @@ import {
 import { sendAutoRefundEmail, sendOrderEmails, type EmailOrderItem } from "./notifications";
 import { trackPurchase } from "./analytics";
 import { recordAiPurchaseOutcome } from "./ai-store";
+import { issueInvoiceForOrder } from "./invoice";
 
 export interface CheckoutSessionRow {
   id: string;
@@ -615,11 +616,6 @@ export async function findInvoiceForOrder(
   return rows[0] ?? null;
 }
 
-/** Invoice placeholder hook — PDF issuance lands in Phase 6. */
-export function requestInvoicePlaceholder(orderId: string): void {
-  console.log(`[invoice] placeholder hook queued for order ${orderId} (issuance in Phase 6)`);
-}
-
 // ---------------------------------------------------------------------------
 // Email helpers
 // ---------------------------------------------------------------------------
@@ -695,7 +691,18 @@ async function notifyOrderPlaced(
       order,
       cartId: input.session.cart_id,
     });
-    requestInvoicePlaceholder(input.orderId);
+    // GST invoice timing (PAYMENT_SPEC.md §9.2, OD-P05 provisional):
+    // prepaid orders are invoiced on placement after capture; COD orders are
+    // invoiced when the order is confirmed (confirmCodOrder in ./invoice).
+    if (input.paymentMethod === "prepaid") {
+      await issueInvoiceForOrder(container, input.orderId, {
+        trigger: "order_placed",
+      }).catch((error) => {
+        console.error(`[invoice] issuance failed order=${input.orderId}`, error);
+      });
+    } else {
+      console.log(`[invoice] deferred until COD confirmation order=${input.orderId}`);
+    }
   } catch (error) {
     console.error("[checkout] post-order notification failed", error);
   }

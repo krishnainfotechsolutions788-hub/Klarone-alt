@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { enforceRateLimit } from "@/lib/server/rate-limit";
 import {
   attachCartCookie,
+  attachCartToCustomer,
   cartRequest,
   createStoreCart,
   fetchStoreCart,
@@ -11,6 +12,7 @@ import {
   type MedusaCart,
 } from "@/lib/server/cart";
 import { errorResponse, readJsonObject, requestIdFor } from "@/lib/server/http";
+import { getSessionToken } from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +69,13 @@ export async function POST(req: NextRequest) {
       cart = await createStoreCart();
       cartId = cart.id;
       created = true;
+    }
+
+    // If the shopper is signed in, attach the cart so any resulting order is
+    // linked to their account (covers carts opened after login/registration).
+    const sessionToken = getSessionToken(req);
+    if (sessionToken) {
+      await attachCartToCustomer(cartId!, sessionToken);
     }
 
     const result = await cartRequest(

@@ -4,14 +4,15 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowRight, Loader2, Mail } from "lucide-react";
-import { isValidEmail, type OrderSummary } from "@klarone/shared";
+import { isValidEmail, type OrderLookupResponse, type OrderSummary } from "@klarone/shared";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import {
   getOrderEmail,
+  rememberLookupToken,
   rememberOrderEmail,
 } from "@/lib/order-session";
 import { trackPurchaseOnce } from "@/lib/analytics-client";
-import { OrderSummaryCard } from "@/components/order-summary-card";
+import { GuestOrderActions } from "@/components/order-guest-actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -22,6 +23,7 @@ export function OrderConfirmationClient() {
   const orderId = searchParams.get("order_id")?.trim() ?? "";
 
   const [order, setOrder] = useState<OrderSummary | null>(null);
+  const [lookupToken, setLookupToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(orderId));
   const [submitting, setSubmitting] = useState(false);
   const [notFound, setNotFound] = useState(false);
@@ -37,11 +39,15 @@ export function OrderConfirmationClient() {
       setError(null);
       setNotFound(false);
       try {
-        const data = await apiRequest<OrderSummary>("/api/orders/lookup", {
+        const data = await apiRequest<OrderLookupResponse>("/api/orders/lookup", {
           method: "POST",
           body: JSON.stringify({ order_id: orderId, email: lookupEmail }),
         });
         setOrder(data);
+        setLookupToken(data.lookup_token ?? null);
+        if (data.lookup_token) {
+          rememberLookupToken(data.order_id, data.lookup_token);
+        }
         setEmail(lookupEmail);
         rememberOrderEmail(orderId, lookupEmail, data.payment_method);
       } catch (err) {
@@ -155,7 +161,7 @@ export function OrderConfirmationClient() {
           </p>
         </div>
 
-        <OrderSummaryCard order={order} />
+        <GuestOrderActions order={order} lookupToken={lookupToken} />
 
         <div className="flex flex-wrap justify-center gap-3">
           <Button asChild>

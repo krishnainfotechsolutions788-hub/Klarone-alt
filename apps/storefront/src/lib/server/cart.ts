@@ -111,6 +111,26 @@ export async function createStoreCart(): Promise<MedusaCart> {
   return result.cart;
 }
 
+/**
+ * Links a cart to the signed-in customer so orders completed from it carry
+ * `customer_id` and show up under the account. Best-effort: a failed link
+ * never blocks adding to the cart.
+ */
+export async function attachCartToCustomer(cartId: string, token: string): Promise<void> {
+  try {
+    const res = await backendRequest(`/store/carts/${encodeURIComponent(cartId)}/customer`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: {},
+    });
+    if (!res.ok && res.status !== 401 && res.status !== 404) {
+      console.warn(`[cart] customer attach failed (${res.status})`);
+    }
+  } catch (error) {
+    console.warn("[cart] customer attach failed", error);
+  }
+}
+
 export async function cartRequest(
   method: string,
   path: string,

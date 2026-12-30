@@ -40,6 +40,40 @@ const s3FileModule =
       }
     : null
 
+// Google OAuth for customers (Phase 6). Registering the auth module replaces
+// the default provider list, so keep emailpass alongside google. When Google
+// credentials are absent (local/CI), Medusa's default auth module applies and
+// the storefront shows Google sign-in as unavailable.
+const googleAuthConfigured = Boolean(
+  process.env.GOOGLE_CLIENT_ID &&
+    process.env.GOOGLE_CLIENT_SECRET &&
+    process.env.GOOGLE_CALLBACK_URL
+)
+const authModule = googleAuthConfigured
+  ? [
+      {
+        resolve: "@medusajs/medusa/auth",
+        options: {
+          providers: [
+            {
+              resolve: "@medusajs/medusa/auth-emailpass",
+              id: "emailpass",
+            },
+            {
+              resolve: "@medusajs/medusa/auth-google",
+              id: "google",
+              options: {
+                clientId: process.env.GOOGLE_CLIENT_ID,
+                clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+                callbackUrl: process.env.GOOGLE_CALLBACK_URL,
+              },
+            },
+          ],
+        },
+      },
+    ]
+  : []
+
 module.exports = defineConfig({
   projectConfig: {
     databaseUrl: process.env.DATABASE_URL,
@@ -73,6 +107,7 @@ module.exports = defineConfig({
     { resolve: "./src/modules/access" },
     { resolve: "./src/modules/ops" },
     { resolve: "./src/modules/platform" },
+    ...authModule,
     ...(s3FileModule ? [s3FileModule] : []),
   ],
 })

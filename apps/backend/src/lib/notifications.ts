@@ -293,3 +293,223 @@ export async function sendAutoRefundEmail(
     console.error("[notify] auto-refund email failed", error);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Phase 6: GST invoice, account verification, password reset, post-purchase
+// ---------------------------------------------------------------------------
+
+export interface InvoiceEmailInput {
+  orderId: string;
+  displayId: string | number | null;
+  email: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  totalPaise: number;
+  url: string;
+  expiresAt: string;
+}
+
+function formatInvoiceEmailDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  }).format(date);
+}
+
+/** Sends the GST invoice link once per order (`invoice_available`). */
+export async function sendInvoiceEmail(
+  container: MedusaContainer,
+  input: InvoiceEmailInput
+): Promise<boolean> {
+  try {
+    const logId = await claimNotification(
+      container,
+      input.orderId,
+      "invoice_available",
+      input.email
+    );
+    if (!logId) return false;
+    const linkExpires = formatInvoiceEmailDate(input.expiresAt);
+    const html = emailWrapper(
+      `Your GST invoice for order #${input.displayId ?? input.orderId}`,
+      `<p>Hi there,</p>
+       <p>Your GST invoice for order <strong>#${escapeHtml(input.displayId ?? input.orderId)}</strong> is ready.</p>
+       <table style="width:100%;border-collapse:collapse;margin-top:12px;">
+         <tr><td style="padding:4px 0;color:#4b5563;">Invoice number</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.invoiceNumber)}</td></tr>
+         <tr><td style="padding:4px 0;color:#4b5563;">Invoice date</td><td style="padding:4px 0;text-align:right;">${escapeHtml(formatInvoiceEmailDate(input.invoiceDate))}</td></tr>
+         <tr><td style="padding:4px 0;color:#4b5563;">Order total</td><td style="padding:4px 0;text-align:right;">${escapeHtml(formatInr(input.totalPaise))}</td></tr>
+         <tr><td style="padding:4px 0;color:#4b5563;">Order ID</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.orderId)}</td></tr>
+       </table>
+       <p style="margin-top:20px;">
+         <a href="${escapeHtml(input.url)}" style="display:inline-block;background:#0b2a1b;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Download invoice PDF</a>
+       </p>
+       <p style="color:#4b5563;font-size:13px;">This secure link expires on ${escapeHtml(linkExpires)}. You can always download a fresh copy from your <a href="${escapeHtml(
+         process.env.KLARONE_STOREFRONT_URL || "http://localhost:3000"
+       )}/account/orders" style="color:#0b2a1b;">account orders page</a>.</p>`
+    );
+    await sendViaProvider(
+      container,
+      logId,
+      input.email,
+      `GST invoice ${input.invoiceNumber} for order #${input.displayId ?? input.orderId} — Klarone`,
+      html,
+      "invoice_available"
+    );
+    return true;
+  } catch (error) {
+    console.error("[notify] invoice email failed", error);
+    return false;
+  }
+}
+
+export interface VerificationEmailInput {
+  customerId: string;
+  email: string;
+  firstName?: string;
+  url: string;
+}
+
+/** Sends the account email-verification link (24-hour signed token). */
+export async function sendVerificationEmail(
+  container: MedusaContainer,
+  input: VerificationEmailInput
+): Promise<boolean> {
+  try {
+    // A fresh key per request lets customers resend the verification link;
+    // route-level rate limits bound how often this can happen.
+    const logId = await claimNotification(
+      container,
+      `auth:verify:${input.customerId}:${randomUUID()}`,
+      "email_verification",
+      input.email
+    );
+    if (!logId) return false;
+    const html = emailWrapper(
+      "Confirm your email address",
+      `<p>Hi ${escapeHtml(input.firstName || "there")},</p>
+       <p>Welcome to Klarone. Please confirm your email address to finish setting up your account.</p>
+       <p style="margin-top:20px;">
+         <a href="${escapeHtml(input.url)}" style="display:inline-block;background:#0b2a1b;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Verify email address</a>
+       </p>
+       <p style="color:#4b5563;font-size:13px;">This link is valid for 24 hours. If you didn&apos;t create a Klarone account, you can ignore this email.</p>`
+    );
+    await sendViaProvider(
+      container,
+      logId,
+      input.email,
+      "Confirm your Klarone email address",
+      html,
+      "email_verification"
+    );
+    return true;
+  } catch (error) {
+    console.error("[notify] verification email failed", error);
+    return false;
+  }
+}
+
+export interface PasswordResetEmailInput {
+  email: string;
+  url: string;
+}
+
+/** Sends a 15-minute single-use password reset link. */
+export async function sendPasswordResetEmail(
+  container: MedusaContainer,
+  input: PasswordResetEmailInput
+): Promise<boolean> {
+  try {
+    const logId = await claimNotification(
+      container,
+      `auth:reset:${randomUUID()}`,
+      "password_reset",
+      input.email
+    );
+    if (!logId) return false;
+    const html = emailWrapper(
+      "Reset your Klarone password",
+      `<p>Hi there,</p>
+       <p>We received a request to reset the password for your Klarone account.</p>
+       <p style="margin-top:20px;">
+         <a href="${escapeHtml(input.url)}" style="display:inline-block;background:#0b2a1b;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Choose a new password</a>
+       </p>
+       <p style="color:#4b5563;font-size:13px;">This link can be used once and expires in 15 minutes. If you didn&apos;t ask for a reset, you can safely ignore this email — your password won&apos;t change.</p>`
+    );
+    await sendViaProvider(
+      container,
+      logId,
+      input.email,
+      "Reset your Klarone password",
+      html,
+      "password_reset"
+    );
+    return true;
+  } catch (error) {
+    console.error("[notify] password reset email failed", error);
+    return false;
+  }
+}
+
+export interface PostPurchaseRequestEmailInput {
+  orderId: string;
+  displayId: string | number | null;
+  email: string;
+  requestId: string;
+  requestType: "cancel" | "return";
+  reasonLabel: string;
+  notes?: string | null;
+}
+
+/** Acknowledges a cancellation or return request (once per order + type). */
+export async function sendPostPurchaseRequestEmail(
+  container: MedusaContainer,
+  input: PostPurchaseRequestEmailInput
+): Promise<boolean> {
+  const template =
+    input.requestType === "cancel"
+      ? "cancel_request_received"
+      : "return_request_received";
+  try {
+    const logId = await claimNotification(container, input.orderId, template, input.email);
+    if (!logId) return false;
+    const title =
+      input.requestType === "cancel"
+        ? "We've received your cancellation request"
+        : "We've received your return request";
+    const body =
+      input.requestType === "cancel"
+        ? `<p>We&apos;ve received your request to cancel order <strong>#${escapeHtml(input.displayId ?? input.orderId)}</strong>. Our team will review it and email you with the outcome. Orders can only be cancelled before they are dispatched.</p>`
+        : `<p>We&apos;ve received your return request for order <strong>#${escapeHtml(input.displayId ?? input.orderId)}</strong>. Our team will review it and email you with the next steps (pickup and refund).</p>`;
+    const html = emailWrapper(
+      title,
+      `<p>Hi there,</p>
+       ${body}
+       <table style="width:100%;border-collapse:collapse;margin-top:12px;">
+         <tr><td style="padding:4px 0;color:#4b5563;">Request ID</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.requestId)}</td></tr>
+         <tr><td style="padding:4px 0;color:#4b5563;">Order</td><td style="padding:4px 0;text-align:right;">#${escapeHtml(input.displayId ?? input.orderId)}</td></tr>
+         <tr><td style="padding:4px 0;color:#4b5563;">Reason</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.reasonLabel)}</td></tr>
+         <tr><td style="padding:4px 0;color:#4b5563;">Status</td><td style="padding:4px 0;text-align:right;">Requested</td></tr>
+       </table>
+       ${input.notes ? `<p style="margin-top:12px;color:#4b5563;"><strong>Your notes:</strong><br/>${escapeHtml(input.notes)}</p>` : ""}
+       <p style="margin-top:16px;">You can track the status from your <a href="${escapeHtml(
+         process.env.KLARONE_STOREFRONT_URL || "http://localhost:3000"
+       )}/account/orders/${escapeHtml(input.orderId)}" style="color:#0b2a1b;">order details page</a>.</p>`
+    );
+    await sendViaProvider(
+      container,
+      logId,
+      input.email,
+      `${title} — Order #${input.displayId ?? input.orderId} — Klarone`,
+      html,
+      template
+    );
+    return true;
+  } catch (error) {
+    console.error("[notify] post-purchase request email failed", error);
+    return false;
+  }
+}
