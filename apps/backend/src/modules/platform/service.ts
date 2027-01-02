@@ -1,5 +1,11 @@
 import { MedusaService } from "@medusajs/framework/utils";
-import { ImportJob, ImportRowError, WebhookEvent } from "./models";
+import {
+  ImportJob,
+  ImportRowError,
+  PlatformSetting,
+  RequestIdempotency,
+  WebhookEvent,
+} from "./models";
 
 /**
  * Platform module (`DATABASE_SCHEMA.md` §5.7). Phase 2 adds import jobs and row
@@ -10,6 +16,8 @@ class PlatformModuleService extends MedusaService({
   ImportJob,
   ImportRowError,
   WebhookEvent,
+  PlatformSetting,
+  RequestIdempotency,
 }) {}
 
 export default PlatformModuleService;

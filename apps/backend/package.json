@@ -10,6 +10,7 @@
     "predeploy": "medusa db:migrate",
     "db:migrate": "medusa db:migrate",
     "seed": "medusa exec ./src/scripts/seed.ts",
+    "seed:admin": "medusa exec ./src/scripts/seed-admin.ts",
     "import:catalog": "medusa exec ./src/scripts/import-catalog.ts",
     "search:reindex": "medusa exec ./src/scripts/search-reindex.ts",
     "search:seed-synonyms": "medusa exec ./src/scripts/search-seed-synonyms.ts",
@@ -17,7 +18,7 @@
     "check:storage": "medusa exec ./src/scripts/storage-check.ts",
     "cod:auto-cancel": "medusa exec ./src/scripts/cod-auto-cancel.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node -e \"console.log('No backend tests yet (Phase 1 scaffold)')\""
+    "test": "node --test tests/admin-routes.test.mjs"
   },
   "dependencies": {
     "@klarone/shared": "workspace:*",
@@ -25,18 +26,21 @@
     "@medusajs/cli": "2.25.1",
     "@medusajs/dashboard": "2.25.1",
     "@medusajs/framework": "2.25.1",
+    "@medusajs/icons": "2.25.1",
+    "@medusajs/js-sdk": "2.25.1",
     "@medusajs/medusa": "2.25.1",
+    "@medusajs/ui": "4.3.8",
     "@opentelemetry/exporter-trace-otlp-http": "0.303.0",
     "@sentry/node": "11.29.0"
   },
   "devDependencies": {
     "@swc/core": "^1.7.28",
     "@types/node": "^20.12.11",
-    "@types/react": "^18.3.2",
-    "@types/react-dom": "^18.2.25",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "prop-types": "^15.8.1",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "ts-node": "^10.9.2",
     "typescript": "^5.6.2",
     "vite": "^5.4.14"

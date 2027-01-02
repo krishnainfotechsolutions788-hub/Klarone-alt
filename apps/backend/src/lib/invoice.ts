@@ -14,6 +14,7 @@ import {
   stateNameForCode,
   type GstLine,
 } from "@klarone/shared";
+import { CheckoutError } from "./api";
 import { retrieveOrderGraph } from "./cart";
 import { getPg, rowsOf } from "./pg";
 import { putR2Object, presignR2Get } from "./r2";
@@ -534,6 +535,35 @@ export async function findInvoiceRowByOrderId(
   return rows[0] ?? null;
 }
 
+export async function findInvoiceRowById(
+  container: MedusaContainer,
+  invoiceId: string
+): Promise<InvoiceRow | null> {
+  const pg = getPg(container);
+  const rows = rowsOf<InvoiceRow>(
+    await pg.raw(`select * from "invoice" where id = ? limit 1`, [invoiceId])
+  );
+  return rows[0] ?? null;
+}
+
+/** Marks an issued invoice cancelled (number retained in the sequence). */
+export async function cancelInvoiceForOrder(
+  container: MedusaContainer,
+  orderId: string
+): Promise<InvoiceRow | null> {
+  const pg = getPg(container);
+  const rows = rowsOf<InvoiceRow>(
+    await pg.raw(
+      `update "invoice"
+          set status = 'cancelled'
+        where order_id = ? and status = 'issued'
+        returning *`,
+      [orderId]
+    )
+  );
+  return rows[0] ?? (await findInvoiceRowByOrderId(container, orderId));
+}
+
 export interface IssueInvoiceResult {
   status: "issued" | "existing";
   invoice: InvoiceRow;
@@ -718,6 +748,74 @@ export async function getInvoiceSignedUrl(
     url: signed.url,
     expires_at: signed.expiresAt,
   };
+}
+
+/** Short-lived signed PDF link for an invoice lookup by invoice id (admin). */
+export async function getInvoiceSignedUrlById(
+  container: MedusaContainer,
+  invoiceId: string,
+  expiresSeconds = 900
+): Promise<{ invoice: InvoiceRow; url: string; expires_at: string } | null> {
+  const invoice = await findInvoiceRowById(container, invoiceId);
+  if (!invoice) return null;
+  if (invoice.status !== "issued") {
+    throw new CheckoutError("CONFLICT", "This invoice is not in an issued state.", {
+      reason: "invoice_not_issued",
+      status: invoice.status,
+    });
+  }
+  const signed = presignR2Get(invoice.pdf_object_key, expiresSeconds);
+  return { invoice, url: signed.url, expires_at: signed.expiresAt };
+}
+
+export async function listInvoices(
+  container: MedusaContainer,
+  filters: { status?: string; orderId?: string; limit?: number; offset?: number } = {}
+): Promise<{ invoices: InvoiceRow[]; count: number }> {
+  const pg = getPg(container);
+  const clauses: string[] = [];
+  const bindings: unknown[] = [];
+  if (filters.status) {
+    clauses.push(`status = ?`);
+    bindings.push(filters.status);
+  }
+  if (filters.orderId) {
+    clauses.push(`order_id = ?`);
+    bindings.push(filters.orderId);
+  }
+  const where = clauses.length ? `where ${clauses.join(" and ")}` : "";
+  const limit = Math.min(200, Math.max(1, Math.floor(Number(filters.limit) || 100)));
+  const offset = Math.max(0, Math.floor(Number(filters.offset) || 0));
+  const invoices = rowsOf<InvoiceRow>(
+    await pg.raw(
+      `select * from "invoice" ${where} order by issued_at desc limit ? offset ?`,
+      [...bindings, limit, offset]
+    )
+  );
+  const countRows = rowsOf<{ count: number }>(
+    await pg.raw(`select count(*)::int as count from "invoice" ${where}`, bindings)
+  );
+  return { invoices, count: Number(countRows[0]?.count ?? 0) };
+}
+
+/** Cancels an issued invoice by id; number stays consumed in the sequence. */
+export async function cancelInvoiceById(
+  container: MedusaContainer,
+  invoiceId: string
+): Promise<{ invoice: InvoiceRow; changed: boolean }> {
+  const pg = getPg(container);
+  const existing = await findInvoiceRowById(container, invoiceId);
+  if (!existing) throw new CheckoutError("NOT_FOUND", "Invoice not found.");
+  if (existing.status === "cancelled") {
+    return { invoice: existing, changed: false };
+  }
+  const updated = rowsOf<InvoiceRow>(
+    await pg.raw(
+      `update "invoice" set status = 'cancelled' where id = ? and status = 'issued' returning *`,
+      [invoiceId]
+    )
+  );
+  return { invoice: updated[0] ?? existing, changed: Boolean(updated[0]) };
 }
 
 /**

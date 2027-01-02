@@ -1,8 +1,8 @@
 # AUTHORIZATION SPEC: Klarone
 
 **Status:** Approved
-**Version:** 0.1
-**Last updated:** 2026-12-22
+**Version:** 0.2
+**Last updated:** 2027-01-02
 
 ## 1. Document status
 
@@ -180,20 +180,24 @@ Providers → signature verification → /hooks/*
 7. **Errors:** `401 UNAUTHORIZED` (not logged in/expired), `403 FORBIDDEN` (generic message, no resource details). Denied attempts on sensitive actions are logged.
 8. **UI:** admin UI calls `/admin/access/me` and hides/disables disallowed navigation and actions; this is never relied on for security.
 
-**Enforcement points in Medusa v2 (implementation notes):**
-- Custom RBAC module stores `staff_profile`, `role_permission`, `staff_invite`; middleware/route guards call `requirePermission(req, key)` at the start of each handler.
-- Core admin routes are protected by middleware mapping method+path → permission key (e.g., `POST /admin/products*` → `catalog.write`; `POST /admin/refunds*` → `refunds.process`).
-- Verify Medusa v2's native RBAC/permission extension points at scaffold; if usable, layer our role keys on top rather than fighting it (OD-AU01).
+**Enforcement points in Medusa v2 (implementation notes, Phase 7):**
+- Custom RBAC module (`access`) stores `staff_profile`, `role_permission`, `staff_invite`, `audit_log`. Role permissions are seeded from shared `ROLE_PERMISSIONS` by migration.
+- A single custom middleware `adminAccessMiddleware` (`src/lib/access.ts`) is registered on `/admin/*`. It owns authentication/authorization: all custom admin route handlers declare `export const AUTHENTICATE = false` so Medusa's route-loader auto-auth is bypassed. The middleware accepts the Medusa admin session (`req.session.auth_context`, `actor_type = "user"`) or an HS256 bearer JWT (`actor_type = "user"`, `actor_id`, signed with `JWT_SECRET`), sets `req.auth_context`, enforces the 300/min per-admin-user rate limit, loads the active `staff_profile` + `role_permission` rows (falling back to shared role defaults if rows are missing), and resolves method+path through the central table `src/lib/admin-routes.ts`.
+- Route→permission resolution is default deny: any `/admin/*` route/method not matched by a rule returns `403 FORBIDDEN`. `requirePermission`-style per-handler checks are not relied on; the middleware also handles custom admin routes (e.g. `POST /admin/orders/:id/refunds` maps to the refund create rule, settings tax to `tax.settings.manage`). `GET /admin/staff/invites/accept` and `POST /admin/staff/invites/accept` are the only pre-auth rules (`invite_accept`).
+- Core admin routes are mapped in the same table (e.g. `POST /admin/products*` → `catalog.write`; `POST /admin/refunds*` → `refunds.process`); successful mutating core routes get a generic `admin.core_mutation` audit row from the middleware.
+- Errors use the standard body (`{ error: { code, message, details?, request_id } }`): `401 UNAUTHORIZED`, `403 FORBIDDEN`. Denied requests write `access.denied` audit rows (with `before_state`/`after_state` metadata, no request body secrets).
+- `apps/backend/tests/admin-routes.test.mjs` is the CI route-inventory test: it scans every custom route file plus the installed Medusa core admin routes (~257 files), asserts each method+path has a mapping, exercises representative permission checks, fail-closed behavior, and the public invite-accept exception.
+- Native Medusa RBAC was not used; custom middleware was chosen (OD-AU01 resolved).
 
 ## 8. Staff lifecycle
 
 ### 8.1 Invite and onboarding (FR-047)
 
-1. Super Admin opens **Staff & Roles → Invite**, enters email + role → `POST /admin/staff/invites`.
-2. System creates `staff_invite` (hashed single-use token, expiry `TBD` — OD-AU03, proposed 72 h), sends invite email via Resend, and writes an audit entry.
-3. Invitee opens the link, sets a password (password policy §9), verifies email, and the admin user + `staff_profile` (role, `is_active = true`) are created.
-4. Invitee logs in through Cloudflare Access (if required by policy) + Medusa admin login.
-5. Invite expires → Super Admin can resend or revoke. Email already a staff member → `409 CONFLICT`.
+1. Super Admin opens **Staff & Roles → Invite**, enters email + role → `POST /admin/staff/invites` (`Idempotency-Key` supported; `409 CONFLICT` if the email is already staff or an active invite is pending). Audits `staff.invite_created`.
+2. System creates `staff_invite` (`invt_*`) with a single-use SHA-256 hashed token, 72 h expiry (OD-AU03 resolved; plaintext token never stored), sends the invite email (`staff_invite` notification template, mock-logged when Resend is not configured), and writes the audit entry (email only — no token/token_hash in `audit_log`).
+3. Invitee opens `GET /admin/staff/invites/accept?token=…` — a public backend HTML page (pre-auth, `Cache-Control: no-store`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; hidden token input). The form POSTs JSON to `POST /admin/staff/invites/accept` with `{ token, password, display_name? }`. The handler validates token state, creates the Medusa admin user + `emailpass` credential, and creates an active `staff_profile` (`is_active = true`). Returns `201 { user_id, email, role, display_name, message }`. Error reasons: missing/invalid token `401 UNAUTHORIZED` (`invite_invalid`), already used `409 CONFLICT` (`invite_used`), revoked `401 UNAUTHORIZED` (`invite_revoked`), expired `422 UNPROCESSABLE` (`invite_expired`), weak/mismatched password `400 VALIDATION_ERROR`.
+4. Invitee logs in through Cloudflare Access (if required by policy) + Medusa admin login (`admin.klarone.in/app`).
+5. Invite expires → Super Admin can resend (new token + expiry) or revoke (pending invites only). Accepted/revoked/expired tokens cannot be reused. Email already a staff member → `409 CONFLICT`.
 
 ### 8.2 Role change
 
@@ -204,9 +208,9 @@ Providers → signature verification → /hooks/*
 
 ### 8.3 Deactivation and offboarding
 
-- Super Admin deactivates a user → `staff_profile.is_active = false`, all sessions/refresh tokens revoked immediately, Cloudflare Access entry removed, audit entry written.
+- Super Admin deactivates a user → `staff_profile.is_active = false` (checked on every request by `adminAccessMiddleware`, so revocation is immediate; no separate server-side session table), Cloudflare Access entry removed, audit entry written (`staff.deactivated`).
 - Deactivated users get `401/403` on any request, including in-flight tokens.
-- Reactivation re-enables login (new invite/password flow if needed).
+- Reactivation re-enables the profile (`staff.reactivated`) and login with the existing Medusa credential (new invite/password flow if needed).
 - Leaving staff: deactivate + rotate any shared secrets the role had access to.
 
 ### 8.4 Session rules
@@ -218,7 +222,7 @@ Providers → signature verification → /hooks/*
 
 ## 9. Authentication and credential rules
 
-- **Password policy (proposed — OD-AU05):** minimum 12 characters, checked against a breached-password list if feasible, no forced periodic rotation; unique per staff user.
+- **Password policy (OD-AU05 resolved):** minimum 12 characters and must not equal the email address; breached-password-list check not implemented at MVP (revisit if integrated); no forced periodic rotation; unique per staff user. Enforced on invite acceptance (`400 VALIDATION_ERROR`).
 - **No shared accounts.** Every staff member gets their own login (audit requires attribution).
 - **Secrets:** integration secrets (`integrations.manage`) are never displayed back in full (masked); changes audited without logging the secret value.
 - **Cloudflare Access** is the only "network gate"; there is no static IP allowlist (staff work from dynamic networks). Replaces the earlier "basic auth + IP allowlist" idea.
@@ -235,9 +239,11 @@ Providers → signature verification → /hooks/*
 - Settings: COD cap/fee, shipping, tax settings, integration settings changed.
 - Access: denied attempts on sensitive actions (e.g., refund, staff change, AI config).
 
-**Fields:** `actor_user_id`, `actor_role`, `action`, `resource_type`, `resource_id`, `before_state`, `after_state` (secrets redacted), `ip_hash`, `request_id`, `created_at`.
+**Fields:** `id` (`aud_*` text), `actor_user_id`, `actor_role`, `action`, `resource_type`, `resource_id`, `before_state`, `after_state` (secrets redacted/masked), `ip_hash`, `request_id`, `created_at`.
 
-**Rules:** append-only (no update/delete via API or UI); viewer `GET /admin/audit-log` is Super Admin only with filters (actor, action, resource, date) + pagination; retention 1 year proposed (OD-AU06); writes happen in the same transaction/flow as the mutation where practical.
+**Implemented events (Phase 7):** `staff.invite_created`, `staff.invite_resent`, `staff.invite_revoked`, `staff.invite_accepted`, `staff.role_changed`, `staff.deactivated`, `staff.reactivated`; `order.cod_confirmed`, `order.cod_cancelled`, `order.cancelled`, `order.note_added`, `order.return_request_decided`, `order.refund_requested`, `order.refund_processed`, `order.shipment_created`; `invoice.generated`, `invoice.cancelled`, `credit_note.issued`; `customer.note_added`; `cod.remittance_recorded`, `cod.remittances_synced`, `cod.remittance_reconciled`; `catalog.grade_created|updated|deleted`, `catalog.product_profile_updated`, `catalog.variant_profile_updated`, `catalog.import_created|applied`, `catalog.exported`, `catalog.product_enriched`; `search.synonym.created|updated|deleted`, `search.reindexed`; `ai.kill_switch_toggled`, `ai.model_changed`, `ai.config_updated`, `ai.prompt_version_created`, `ai.prompt_version_activated`, `ai.eval_case_created`, `ai.eval_case_updated`, `ai.eval_cases_exported`; `settings.cod_updated`, `settings.policies_updated`, `settings.tax_updated`; `insights.exported`; `access.denied`; `admin.core_mutation` (generic core mutation).
+
+**Rules:** append-only (no update/delete via API or UI); viewer `GET /admin/audit-log` requires `audit.read` (Super Admin; Developer/Analyst denied) with filters `actor_user_id`, `action`, `resource_type`, `resource_id`, `from`, `to` (IST) + pagination (default 50, max 200); retention 1 year proposed (OD-AU06); writes happen in the same transaction/flow as the mutation where practical; secret-bearing values (`token`, `token_hash`, `password`, integration secrets) are never written and before/after JSON is expandable in the viewer.
 
 ## 11. Permission tests (summary; full detail in `TEST_PLAN.md`)
 
@@ -256,19 +262,20 @@ Providers → signature verification → /hooks/*
 
 | ID | Decision | Notes |
 |---|---|---|
-| OD-AU01 | Use Medusa v2 native RBAC/permissions vs custom middleware (or hybrid) | Verify at scaffold; budget 1–2 days for custom layer |
-| OD-AU02 | Native Medusa MFA vs Cloudflare Access MFA/SSO for staff | Proposed Cloudflare Access at MVP; native MFA post-MVP |
-| OD-AU03 | Staff invite expiry duration | Proposed 72 h |
-| OD-AU04 | Admin session idle/absolute timeout | Medusa defaults at MVP; tune |
-| OD-AU05 | Exact password policy | Proposed min 12 chars + breach check if feasible |
-| OD-AU06 | Audit log retention and tamper-evidence approach | Proposed 1 year, append-only; ties `DATABASE_SCHEMA.md` OD-D05 |
-| OD-AU07 | Whether Order Manager may generate invoices or only Finance | Proposed Finance only (`invoices.manage`) |
-| OD-AU08 | Whether Support can download invoice PDFs | Proposed yes (read-only) |
-| OD-AU09 | Cloudflare Access identity provider (one-time PIN vs Google Workspace) | Setup decision before staging admin use |
-| OD-AU10 | Multi-role staff accounts | Post-MVP; one role per user at launch |
+| OD-AU01 | Use Medusa v2 native RBAC/permissions vs custom middleware (or hybrid) | **Resolved (Phase 7):** custom `adminAccessMiddleware` + central route table `lib/admin-routes.ts`, `AUTHENTICATE = false` on custom admin routes, default deny, CI route-inventory test |
+| OD-AU02 | Native Medusa MFA vs Cloudflare Access MFA/SSO for staff | Open — proposed Cloudflare Access at MVP; native MFA post-MVP |
+| OD-AU03 | Staff invite expiry duration | **Resolved (Phase 7):** 72 h TTL (resend issues a new token + expiry) |
+| OD-AU04 | Admin session idle/absolute timeout | Open — Medusa defaults at MVP; tune |
+| OD-AU05 | Exact password policy | **Resolved (Phase 7):** min 12 chars, must differ from email; breach-list check not implemented |
+| OD-AU06 | Audit log retention and tamper-evidence approach | Open — proposed 1 year, append-only; ties `DATABASE_SCHEMA.md` OD-D05 |
+| OD-AU07 | Whether Order Manager may generate invoices or only Finance | **Resolved (Phase 7):** Finance only (`invoices.manage`); Order Manager can read (`invoices.read`) but not generate/cancel |
+| OD-AU08 | Whether Support can download invoice PDFs | **Resolved (Phase 7):** yes, Support has read-only `invoices.read` (PDF signed URL) |
+| OD-AU09 | Cloudflare Access identity provider (one-time PIN vs Google Workspace) | Open — setup decision before staging admin use |
+| OD-AU10 | Multi-role staff accounts | **Resolved (Phase 7):** one role per user; multi-role post-MVP |
 
 ## 13. Change history
 
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-22 | 0.1 | Authorization spec drafted: permission catalogue, 7-role matrix, non-staff scopes, enforcement architecture, staff lifecycle, sessions, audit log, permission tests, open decisions |
+| 2027-01-02 | 0.2 | Phase 7 implementation notes: custom `adminAccessMiddleware` + `lib/admin-routes.ts`, `AUTHENTICATE = false`, public invite accept page/flow, 72 h invite TTL, immediate deactivation, implemented audit events, password policy, OD-AU01/03/05/07/08/10 resolved |

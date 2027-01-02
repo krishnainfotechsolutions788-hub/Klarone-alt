@@ -1,5 +1,6 @@
 import { isValidGstin, stateNameForCode, type GstScheme } from "@klarone/shared";
 import { isProductionEnvironment } from "./checkout-config";
+import { getPlatformSetting, type TaxSettings } from "./settings";
 
 /**
  * GST invoice configuration.
@@ -44,10 +45,11 @@ function envOr(name: string): string {
 }
 
 export function getSellerSnapshot(): SellerSnapshot {
-  const legalName = envOr("KLARONE_SELLER_LEGAL_NAME");
-  const gstin = envOr("KLARONE_SELLER_GSTIN").toUpperCase();
-  const address = envOr("KLARONE_SELLER_ADDRESS");
-  const stateCode = envOr("KLARONE_SELLER_STATE_CODE") || "27";
+  const tax = getPlatformSetting<TaxSettings>("tax") ?? {};
+  const legalName = (tax.seller_legal_name?.trim() || envOr("KLARONE_SELLER_LEGAL_NAME"));
+  const gstin = (tax.seller_gstin?.trim() || envOr("KLARONE_SELLER_GSTIN")).toUpperCase();
+  const address = (tax.seller_address?.trim() || envOr("KLARONE_SELLER_ADDRESS"));
+  const stateCode = tax.seller_state_code?.trim() || envOr("KLARONE_SELLER_STATE_CODE") || "27";
   const complete = Boolean(legalName && gstin && address);
   if (complete) {
     if (!isValidGstin(gstin)) {
@@ -71,16 +73,23 @@ export function getSellerSnapshot(): SellerSnapshot {
 }
 
 export function getInvoiceTaxConfig(): InvoiceTaxConfig {
-  const rawRate = Number(envOr("KLARONE_GST_TAX_RATE_PCT") || "18");
+  const tax = getPlatformSetting<TaxSettings>("tax") ?? {};
+  const runtimeRate = tax.tax_rate_pct;
+  const rawRate = Number(
+    (typeof runtimeRate === "number" ? runtimeRate : undefined) ??
+      (envOr("KLARONE_GST_TAX_RATE_PCT") || "18")
+  );
   const taxRate = Number.isFinite(rawRate) && rawRate >= 0 && rawRate <= 50 ? rawRate : 18;
-  const rawScheme = envOr("KLARONE_GST_SCHEME").toLowerCase();
+  const rawScheme = (tax.scheme || envOr("KLARONE_GST_SCHEME")).toLowerCase();
   const scheme: GstScheme = rawScheme === "margin" ? "margin" : "gst_rate";
   return {
     tax_rate_pct: taxRate,
     scheme,
-    hsn: envOr("KLARONE_INVOICE_HSN") || "8471",
-    shipping_hsn: envOr("KLARONE_INVOICE_SHIPPING_HSN") || "996812",
-    base_prefix: envOr("KLARONE_INVOICE_PREFIX") || "KLRN",
-    provisional: scheme !== "gst_rate" || !envOr("KLARONE_GST_TAX_RATE_PCT"),
+    hsn: tax.hsn?.trim() || envOr("KLARONE_INVOICE_HSN") || "8471",
+    shipping_hsn: tax.shipping_hsn?.trim() || envOr("KLARONE_INVOICE_SHIPPING_HSN") || "996812",
+    base_prefix: tax.invoice_prefix?.trim() || envOr("KLARONE_INVOICE_PREFIX") || "KLRN",
+    provisional:
+      scheme !== "gst_rate" ||
+      (typeof runtimeRate !== "number" && !envOr("KLARONE_GST_TAX_RATE_PCT")),
   };
 }

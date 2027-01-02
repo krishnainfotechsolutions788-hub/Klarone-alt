@@ -1,5 +1,7 @@
 /** Runtime config for checkout, COD and provider modes. */
 
+import { resolveCodSettings } from "./settings";
+
 function envNumber(name: string, fallback: number, min = 0): number {
   const raw = process.env[name];
   if (!raw) return fallback;
@@ -49,14 +51,12 @@ export function getCheckoutConfig(): Omit<CheckoutConfigValues, "regionId"> {
     ? process.env.SHIPROCKET_MOCK === "true" || !shiprocketConfigured
     : false;
 
+  // Admin settings (`platform_setting.cod`) override env defaults at runtime.
+  const cod = resolveCodSettings();
   return {
-    codFeePaise: envNumber("COD_FEE_PAISE", DEFAULTS.codFeePaise, 0),
-    codCapPaise: envNumber("COD_CAP_PAISE", DEFAULTS.codCapPaise, 0),
-    codConfirmationSlaHours: envNumber(
-      "COD_CONFIRMATION_SLA_HOURS",
-      DEFAULTS.codConfirmationSlaHours,
-      1
-    ),
+    codFeePaise: cod.cod_fee_paise,
+    codCapPaise: cod.cod_cap_paise,
+    codConfirmationSlaHours: cod.cod_confirmation_sla_hours,
     checkoutSessionTtlMinutes: envNumber(
       "CHECKOUT_SESSION_TTL_MINUTES",
       DEFAULTS.checkoutSessionTtlMinutes,

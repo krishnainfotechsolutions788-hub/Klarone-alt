@@ -1,5 +1,6 @@
 export * from "./account.js"
 export * from "./ai.js"
+export * from "./authz.js"
 export * from "./ai-guardrails.js"
 export * from "./ai-rules.js"
 export * from "./catalog.js"

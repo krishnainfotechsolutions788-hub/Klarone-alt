@@ -1,10 +1,15 @@
-import { MedusaService } from "@medusajs/framework/utils"
+import { MedusaService } from "@medusajs/framework/utils";
+import { AuditLog, RolePermission, StaffInvite, StaffProfile } from "./models";
 
 /**
- * Access module (`DATABASE_SCHEMA.md` §5.4).
- * Empty in Phase 1. Models and migrations for staff profiles, roles,
- * permissions, invites, and the audit log land in Phase 7.
+ * Access module (`DATABASE_SCHEMA.md` §5.4): staff profiles, role permission
+ * seed, invitations and the append-only audit log.
  */
-class AccessModuleService extends MedusaService({}) {}
+class AccessModuleService extends MedusaService({
+  StaffProfile,
+  RolePermission,
+  StaffInvite,
+  AuditLog,
+}) {}
 
-export default AccessModuleService
+export default AccessModuleService;

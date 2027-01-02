@@ -513,3 +513,313 @@ export async function sendPostPurchaseRequestEmail(
     return false;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Phase 7: staff invite, shipment updates, refunds/credit notes, request
+// decisions and cancellation emails
+// ---------------------------------------------------------------------------
+
+export interface StaffInviteEmailInput {
+  inviteId: string;
+  email: string;
+  roleLabel: string;
+  inviteUrl: string;
+  expiresAt: Date | string;
+  tokenHash: string;
+}
+
+/** Sends (or re-sends) a staff invite link. Each token sends exactly once. */
+export async function sendStaffInviteEmail(
+  container: MedusaContainer,
+  input: StaffInviteEmailInput
+): Promise<boolean> {
+  try {
+    const template = `staff_invite:${input.tokenHash.slice(0, 16)}`;
+    const logId = await claimNotification(container, `staff:${input.inviteId}`, template, input.email);
+    if (!logId) return false;
+    const expires = new Date(input.expiresAt);
+    const expiresLabel = Number.isNaN(expires.getTime())
+      ? String(input.expiresAt)
+      : expires.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+    const html = emailWrapper(
+      "You're invited to the Klarone admin",
+      `<p>Hi,</p>
+       <p>You have been invited to join the Klarone admin as <strong>${escapeHtml(input.roleLabel)}</strong>.</p>
+       <p style="margin-top:20px;">
+         <a href="${escapeHtml(input.inviteUrl)}" style="display:inline-block;background:#0b2a1b;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Set your password</a>
+       </p>
+       <p style="color:#4b5563;font-size:13px;">This single-use link expires on ${escapeHtml(expiresLabel)}. If you weren't expecting this invitation, you can ignore this email.</p>`
+    );
+    await sendViaProvider(
+      container,
+      logId,
+      input.email,
+      `Invitation to Klarone admin (${input.roleLabel})`,
+      html,
+      "staff_invite"
+    );
+    return true;
+  } catch (error) {
+    console.error("[notify] staff invite email failed", error);
+    return false;
+  }
+}
+
+export interface ShipmentUpdateEmailInput {
+  orderId: string;
+  displayId: string | number | null;
+  email: string;
+  template: "order_shipped" | "order_delivered";
+  courier?: string | null;
+  awb?: string | null;
+  trackingUrl?: string | null;
+}
+
+export async function sendShipmentUpdateEmail(
+  container: MedusaContainer,
+  input: ShipmentUpdateEmailInput
+): Promise<boolean> {
+  try {
+    const logId = await claimNotification(container, input.orderId, input.template, input.email);
+    if (!logId) return false;
+    const shipped = input.template === "order_shipped";
+    const title = shipped
+      ? `Your order #${input.displayId ?? input.orderId} has shipped`
+      : `Your order #${input.displayId ?? input.orderId} was delivered`;
+    const body = shipped
+      ? `<p>Hi there,</p>
+         <p>Good news — your refurbished laptop is on its way.</p>
+         <table style="width:100%;border-collapse:collapse;margin-top:12px;">
+           ${input.courier ? `<tr><td style="padding:4px 0;color:#4b5563;">Courier</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.courier)}</td></tr>` : ""}
+           ${input.awb ? `<tr><td style="padding:4px 0;color:#4b5563;">Tracking (AWB)</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.awb)}</td></tr>` : ""}
+           <tr><td style="padding:4px 0;color:#4b5563;">Order</td><td style="padding:4px 0;text-align:right;">#${escapeHtml(input.displayId ?? input.orderId)}</td></tr>
+         </table>
+         ${input.trackingUrl ? `<p style="margin-top:16px;"><a href="${escapeHtml(input.trackingUrl)}" style="display:inline-block;background:#0b2a1b;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Track your order</a></p>` : ""}`
+      : `<p>Hi there,</p>
+         <p>Your order <strong>#${escapeHtml(input.displayId ?? input.orderId)}</strong> has been delivered. We hope you love your laptop!</p>
+         <p>If something isn't right, you can request a return from your order page within the returns window.</p>`;
+    const html = emailWrapper(title, body);
+    await sendViaProvider(
+      container,
+      logId,
+      input.email,
+      `${title} — Klarone`,
+      html,
+      input.template
+    );
+    return true;
+  } catch (error) {
+    console.error("[notify] shipment update email failed", error);
+    return false;
+  }
+}
+
+export interface RefundProcessedEmailInput {
+  orderId: string;
+  displayId: string | number | null;
+  email: string;
+  refundId: string;
+  amountPaise: number;
+  method: "razorpay" | "cod_bank_transfer";
+  payoutReference?: string | null;
+  reason?: string | null;
+}
+
+export async function sendRefundProcessedEmail(
+  container: MedusaContainer,
+  input: RefundProcessedEmailInput
+): Promise<boolean> {
+  try {
+    const template = `refund_processed:${input.refundId}`;
+    const logId = await claimNotification(container, input.orderId, template, input.email);
+    if (!logId) return false;
+    const methodLabel =
+      input.method === "razorpay"
+        ? "Razorpay (original payment method)"
+        : "Bank transfer / UPI payout";
+    const html = emailWrapper(
+      `Refund processed for order #${input.displayId ?? input.orderId}`,
+      `<p>Hi there,</p>
+       <p>We've processed a refund of <strong>${escapeHtml(formatInr(input.amountPaise))}</strong> for your order <strong>#${escapeHtml(input.displayId ?? input.orderId)}</strong>.</p>
+       <table style="width:100%;border-collapse:collapse;margin-top:12px;">
+         <tr><td style="padding:4px 0;color:#4b5563;">Refund reference</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.refundId)}</td></tr>
+         <tr><td style="padding:4px 0;color:#4b5563;">Method</td><td style="padding:4px 0;text-align:right;">${escapeHtml(methodLabel)}</td></tr>
+         ${input.payoutReference ? `<tr><td style="padding:4px 0;color:#4b5563;">Payout reference</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.payoutReference)}</td></tr>` : ""}
+         ${input.reason ? `<tr><td style="padding:4px 0;color:#4b5563;">Reason</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.reason)}</td></tr>` : ""}
+         <tr><td style="padding:4px 0;color:#4b5563;">Amount</td><td style="padding:4px 0;text-align:right;">${escapeHtml(formatInr(input.amountPaise))}</td></tr>
+       </table>
+       <p style="color:#4b5563;font-size:13px;margin-top:16px;">Bank/UPI transfers can take 2–5 working days to reflect. Razorpay refunds usually reflect in 5–7 working days.</p>`
+    );
+    await sendViaProvider(
+      container,
+      logId,
+      input.email,
+      `Refund of ${formatInr(input.amountPaise)} processed — Order #${input.displayId ?? input.orderId} — Klarone`,
+      html,
+      "refund_processed"
+    );
+    return true;
+  } catch (error) {
+    console.error("[notify] refund processed email failed", error);
+    return false;
+  }
+}
+
+export interface CreditNoteEmailInput {
+  orderId: string;
+  displayId: string | number | null;
+  email: string;
+  creditNoteNumber: string;
+  creditNoteId: string;
+  amountPaise: number;
+  reason: string;
+  pdfUrl?: string | null;
+}
+
+export async function sendCreditNoteEmail(
+  container: MedusaContainer,
+  input: CreditNoteEmailInput
+): Promise<boolean> {
+  try {
+    const template = `credit_note:${input.creditNoteNumber}`;
+    const logId = await claimNotification(container, input.orderId, template, input.email);
+    if (!logId) return false;
+    const html = emailWrapper(
+      `Credit note ${input.creditNoteNumber} for order #${input.displayId ?? input.orderId}`,
+      `<p>Hi there,</p>
+       <p>A GST credit note has been issued for your order <strong>#${escapeHtml(input.displayId ?? input.orderId)}</strong>.</p>
+       <table style="width:100%;border-collapse:collapse;margin-top:12px;">
+         <tr><td style="padding:4px 0;color:#4b5563;">Credit note number</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.creditNoteNumber)}</td></tr>
+         <tr><td style="padding:4px 0;color:#4b5563;">Reason</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.reason)}</td></tr>
+         <tr><td style="padding:4px 0;color:#4b5563;">Amount</td><td style="padding:4px 0;text-align:right;">${escapeHtml(formatInr(input.amountPaise))}</td></tr>
+       </table>
+       ${input.pdfUrl ? `<p style="margin-top:20px;"><a href="${escapeHtml(input.pdfUrl)}" style="display:inline-block;background:#0b2a1b;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">Download credit note PDF</a></p>` : ""}`
+    );
+    await sendViaProvider(
+      container,
+      logId,
+      input.email,
+      `Credit note ${input.creditNoteNumber} — Order #${input.displayId ?? input.orderId} — Klarone`,
+      html,
+      "credit_note_issued"
+    );
+    return true;
+  } catch (error) {
+    console.error("[notify] credit note email failed", error);
+    return false;
+  }
+}
+
+export interface PostPurchaseDecisionEmailInput {
+  orderId: string;
+  displayId: string | number | null;
+  email: string;
+  requestId: string;
+  requestType: "cancel" | "return";
+  status: string;
+  note?: string | null;
+  refundAmountPaise?: number | null;
+}
+
+const REQUEST_STATUS_COPY: Record<string, { title: string; body: string }> = {
+  approved: {
+    title: "Your request was approved",
+    body: "Our team has approved your request. We'll guide you through the next step (pickup for returns or refund processing for cancellations).",
+  },
+  rejected: {
+    title: "Update on your request",
+    body: "After reviewing your request, our team is unable to approve it. If you have questions, reply to this email and we'll help.",
+  },
+  received: {
+    title: "We've received the returned item",
+    body: "We've received the returned item. Our team will now process your refund.",
+  },
+  refunded: {
+    title: "Your refund has been processed",
+    body: "Your refund for this request has been processed. It should reflect in your account within 2–7 working days depending on the payment method.",
+  },
+  closed: {
+    title: "Your request has been closed",
+    body: "This request has been completed and closed. Thank you for shopping with Klarone.",
+  },
+};
+
+export async function sendPostPurchaseDecisionEmail(
+  container: MedusaContainer,
+  input: PostPurchaseDecisionEmailInput
+): Promise<boolean> {
+  const copy = REQUEST_STATUS_COPY[input.status];
+  if (!copy) return false;
+  try {
+    const template = `${input.requestType}_request_status:${input.requestId}:${input.status}`;
+    const logId = await claimNotification(container, input.orderId, template, input.email);
+    if (!logId) return false;
+    const label = input.requestType === "cancel" ? "cancellation" : "return";
+    const html = emailWrapper(
+      `${copy.title} — ${label} request for order #${input.displayId ?? input.orderId}`,
+      `<p>Hi there,</p>
+       <p>${escapeHtml(copy.body)}</p>
+       <table style="width:100%;border-collapse:collapse;margin-top:12px;">
+         <tr><td style="padding:4px 0;color:#4b5563;">Request ID</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.requestId)}</td></tr>
+         <tr><td style="padding:4px 0;color:#4b5563;">Order</td><td style="padding:4px 0;text-align:right;">#${escapeHtml(input.displayId ?? input.orderId)}</td></tr>
+         <tr><td style="padding:4px 0;color:#4b5563;">Status</td><td style="padding:4px 0;text-align:right;">${escapeHtml(input.status)}</td></tr>
+         ${typeof input.refundAmountPaise === "number" ? `<tr><td style="padding:4px 0;color:#4b5563;">Refund amount</td><td style="padding:4px 0;text-align:right;">${escapeHtml(formatInr(input.refundAmountPaise))}</td></tr>` : ""}
+       </table>
+       ${input.note ? `<p style="margin-top:12px;color:#4b5563;"><strong>Note from our team:</strong><br/>${escapeHtml(input.note)}</p>` : ""}`
+    );
+    await sendViaProvider(
+      container,
+      logId,
+      input.email,
+      `${copy.title} — Order #${input.displayId ?? input.orderId} — Klarone`,
+      html,
+      template
+    );
+    return true;
+  } catch (error) {
+    console.error("[notify] post-purchase decision email failed", error);
+    return false;
+  }
+}
+
+export interface OrderCancelledEmailInput {
+  orderId: string;
+  displayId: string | number | null;
+  email: string;
+  reason?: string | null;
+  paymentMethod: "prepaid" | "cod";
+  refundAmountPaise?: number | null;
+}
+
+export async function sendOrderCancelledEmail(
+  container: MedusaContainer,
+  input: OrderCancelledEmailInput
+): Promise<boolean> {
+  try {
+    const logId = await claimNotification(container, input.orderId, "order_cancelled", input.email);
+    if (!logId) return false;
+    const refundLine =
+      input.paymentMethod === "prepaid" && typeof input.refundAmountPaise === "number"
+        ? `<p>A refund of <strong>${escapeHtml(formatInr(input.refundAmountPaise))}</strong> will be processed to your original payment method.</p>`
+        : "";
+    const html = emailWrapper(
+      `Order #${input.displayId ?? input.orderId} cancelled`,
+      `<p>Hi there,</p>
+       <p>Your order <strong>#${escapeHtml(input.displayId ?? input.orderId)}</strong> has been cancelled.</p>
+       ${input.reason ? `<p><strong>Reason:</strong> ${escapeHtml(input.reason)}</p>` : ""}
+       ${refundLine}`
+    );
+    await sendViaProvider(
+      container,
+      logId,
+      input.email,
+      `Order #${input.displayId ?? input.orderId} cancelled — Klarone`,
+      html,
+      "order_cancelled"
+    );
+    return true;
+  } catch (error) {
+    console.error("[notify] order cancelled email failed", error);
+    return false;
+  }
+}

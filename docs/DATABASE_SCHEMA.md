@@ -1,8 +1,8 @@
 # DATABASE SCHEMA: Klarone
 
 **Status:** Approved
-**Version:** 0.3
-**Last updated:** 2026-12-30
+**Version:** 0.4
+**Last updated:** 2027-01-02
 
 ## 1. Document status
 
@@ -364,21 +364,21 @@ erDiagram
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | text PK | |
+| `id` | text PK | `invt_<24 hex>` |
 | `email` | text | Lowercased |
 | `role` | text | Intended role |
-| `token_hash` | text | Single-use token hash |
+| `token_hash` | text | Single-use SHA-256 token hash (plaintext token never stored) — indexed |
 | `invited_by` | text | Super Admin user ID |
-| `expires_at` | timestamptz | Duration `TBD` (OD-F04) |
-| `accepted_at` | timestamptz | Nullable |
+| `expires_at` | timestamptz | 72 h TTL from creation (OD-AU03 resolved; resend issues a new token + expiry) |
+| `accepted_at` | timestamptz | Nullable; set once on acceptance |
 | `revoked_at` | timestamptz | Nullable |
-| `created_at` | timestamptz | |
+| `created_at`, `updated_at` | timestamptz | Indexed on `email`, `token_hash` |
 
 **`audit_log`** — append-only record of privileged actions (FR-047).
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | bigint identity PK | |
+| `id` | text PK | `aud_<24 hex>` (implementation uses prefixed text ids, not a bigint identity) |
 | `actor_user_id` | text | Nullable for system actions |
 | `actor_role` | text | |
 | `action` | text | e.g. `product.price_changed`, `order.refunded`, `staff.role_changed`, `ai.kill_switch_toggled` |
@@ -425,9 +425,9 @@ erDiagram
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | text PK | |
-| `shiprocket_remittance_id` | text | Unique |
-| `amount_paise` | integer | |
+| `id` | text PK | `rem_<24 hex>` |
+| `shiprocket_remittance_id` | text | Unique; mock sync batches use `MOCK-REM-YYYYMMDD` (IST delivery day), with `-2`, `-3`… suffixes when the base batch is already reconciled |
+| `amount_paise` | integer | Recomputed from linked `cod_remittance_order` amounts on sync |
 | `remitted_at` | timestamptz | |
 | `reference` | text | UTR/bank reference |
 | `status` | text | `received` / `partially_matched` / `reconciled` |
@@ -442,7 +442,7 @@ erDiagram
 | `remittance_id` | text FK → `cod_remittance.id` | |
 | `order_id` | text FK → Medusa order | |
 | `amount_paise` | integer | |
-| PK | `(remittance_id, order_id)` | |
+| PK | `(remittance_id, order_id)` | No timestamps on this join table (composite PK only) |
 
 **`document_sequence`** — gap-free sequential numbering per financial year (FR-044).
 
@@ -481,16 +481,17 @@ erDiagram
 | Column | Type | Notes |
 |---|---|---|
 | `id` | text PK | |
-| `credit_note_number` | text UNIQUE | From `document_sequence` |
-| `invoice_id` | text FK → `invoice.id` | |
-| `order_id` | text FK | |
-| `refund_id` | text | Medusa refund / custom refund reference |
+| `credit_note_number` | text UNIQUE | From `document_sequence` (`doc_type = 'credit_note'`, prefix `KLRN/CN`, e.g. `KLRN/CN/26-27/0001`) |
+| `invoice_id` | text FK → `invoice.id` | Indexed; required — an issued invoice must exist |
+| `order_id` | text FK | Indexed; one credit note per refund/order creation call (idempotent via advisory lock `klarone:credit-note:<orderId>`) |
+| `refund_id` | text | Custom refund (`refund_detail.id`) the credit note is linked to (explicit `refund_id` or the order's latest refund) |
 | `reason` | text | |
-| `line_items` | jsonb | Credited lines |
+| `line_items` | jsonb | Credited lines (GST allocation mirrors the invoice) |
 | `taxable_value_paise`, `cgst_paise`, `sgst_paise`, `igst_paise`, `total_paise` | integer | |
-| `pdf_object_key` | text | R2 key |
+| `tax_rate_pct` | numeric(5,2) | Snapshot of invoice tax rate |
+| `pdf_object_key` | text | R2 key `credit-notes/<FY>/<safe credit note number>.pdf` |
+| `status` | text | Default `issued` |
 | `issued_at` | timestamptz | |
-| `created_by` | text | Admin user ID |
 | `created_at` | timestamptz | |
 
 **`return_request`**
@@ -515,28 +516,30 @@ erDiagram
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | text PK | |
+| `id` | text PK | `rfnd_<24 hex>` |
 | `order_id` | text FK | |
 | `medusa_refund_id` | text | Link to Medusa refund record |
 | `amount_paise` | integer | |
 | `method` | text | `razorpay` / `cod_bank_transfer` |
 | `razorpay_refund_id` | text | Nullable |
 | `payout_reference` | text | Nullable (RazorpayX/manual UTR) |
-| `status` | text | `requested` / `processing` / `processed` / `failed` |
-| `reason` | text | |
+| `status` | text | `requested` (default) / `processing` / `processed` / `failed` |
+| `reason` | text | Default `''` |
 | `requested_by` | text | Customer/admin |
 | `processed_by` | text | Admin user ID |
 | `processed_at` | timestamptz | |
+| `failure_reason` | text | Nullable; populated when processing fails |
+| `idempotency_key` | text | Nullable; partial unique index `UQ_refund_detail_idempotency` on `(idempotency_key) where idempotency_key is not null` — duplicate refund creation rejection |
 | `created_at`, `updated_at` | timestamptz | |
 
 **`shipment_event`** — Shiprocket tracking/status history for audit and customer timeline.
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | bigint identity PK | |
-| `order_id` | text FK | |
+| `id` | text PK | `shpe_<24 hex>` (implementation uses prefixed text ids; process-created/heuristic ids are deterministic hashes for idempotency) |
+| `order_id` | text FK | Indexed with `event_at DESC` |
 | `fulfillment_id` | text | Nullable (Medusa fulfillment) |
-| `shiprocket_shipment_id` | text | |
+| `shiprocket_shipment_id` | text | Nullable (mock shipments use `mock_ship_<hash10>`) |
 | `awb` | text | Nullable |
 | `courier` | text | Nullable |
 | `status` | text | Shiprocket status code/name |
@@ -570,7 +573,7 @@ erDiagram
 | `file_object_key` | text | R2 key of uploaded CSV |
 | `status` | text | `uploaded` / `validating` / `validated` / `applying` / `completed` / `failed` |
 | `total_rows`, `valid_rows`, `error_rows` | integer | |
-| `report` | jsonb | Summary + warnings |
+| `report` | jsonb | Summary + warnings; inline imports store `csv_text` (≤512 KB) so apply can re-read rows |
 | `created_by` | text | Admin user ID |
 | `created_at`, `finished_at` | timestamptz | |
 
@@ -586,13 +589,36 @@ erDiagram
 | `message` | text | |
 | `raw_row` | jsonb | |
 
+**`platform_setting`** — persisted runtime settings overriding env defaults (Phase 7). Written by admin settings endpoints and hydrated at backend startup by `SettingsLoader`; values are cached in-process for sync config accessors (`getCheckoutConfig`, `getInvoiceTaxConfig`).
+
+| Column | Type | Notes |
+|---|---|---|
+| `key` | text PK | `cod` / `policies` / `tax` |
+| `value` | jsonb | `cod`: `{ cod_fee_paise, cod_cap_paise, cod_confirmation_sla_hours }`; `policies`: `{ returns_window_days, warranty_summary, return_policy, privacy_policy, terms_of_service, shipping_policy, support_email }`; `tax`: `{ tax_rate_pct, scheme, hsn, shipping_hsn, invoice_prefix, seller_legal_name, seller_gstin, seller_address, seller_state_code }` |
+| `updated_by` | text | Admin user ID (nullable) |
+| `created_at`, `updated_at` | timestamptz | |
+
+**`request_idempotency`** — idempotency records for custom admin mutations (`Idempotency-Key` / `X-Idempotency-Key`, 8–120 chars). Unique `(scope, key)`; rows with `response_status` set are replayed verbatim (original status/body + `Idempotent-Replayed: true`); a differing request hash returns `409 CONFLICT`; in-flight rows (`response_status` null) return `409 CONFLICT`; failed handlers delete their row.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | text PK | `idem_<24 hex>` |
+| `scope` | text | e.g. `order_cancel`, `refund_process`, `order_shipment_create`, `order_invoice_generate`, `search_reindex` |
+| `key` | text | Client-supplied idempotency key |
+| `request_hash` | text | SHA-256 of stable-serialized request payload |
+| `response_status` | integer | Nullable while in flight |
+| `response_body` | jsonb | Nullable while in flight |
+| `created_at`, `updated_at` | timestamptz | |
+| UNIQUE INDEX | `UQ_request_idempotency_scope_key` on `(scope, key)` | Replay/lock lookup |
+
 ## 6. Relationships summary
 
 - Product 1:1 `refurb_product_profile`; product 1:many variants; variant 1:1 `refurb_variant_profile`; variant N:1 `refurb_grade`.
 - Product 1:1 `search_document` (rebuilt on change; deleted with product).
 - Order 1:1 `order_tax_details`; 1:1 `order_operations`; 1:0..1 `invoice`; 1:many `credit_note`, `return_request`, `refund_detail`, `shipment_event`.
 - `cod_remittance` N:many orders via `cod_remittance_order`.
-- Admin user 1:1 `staff_profile`; `role_permission` seeded per role; `audit_log` references actor user.
+- Admin user 1:1 `staff_profile`; `role_permission` seeded per role; `audit_log` references actor user; `staff_invite` is public-accepted (token hash lookup) and becomes an admin `user` + `staff_profile` when accepted.
+- `platform_setting` and `request_idempotency` are standalone platform tables (no FK to Medusa entities).
 - `ai_session` 1:many `ai_turn`, `ai_message`, `ai_feedback`, `ai_outcome_event`; `ai_turn` 0..1 `ai_eval_case`; eval cases many-to-many eval runs via export snapshot (`dataset_version`).
 - `ai_outcome_event.order_id` links AI consultation to Medusa order for attribution.
 
@@ -614,16 +640,20 @@ erDiagram
 | `ai_feedback` | btree (`session_id`), btree (`rating`) | Quality review |
 | `ai_outcome_event` | btree (`session_id`), btree (`order_id`), btree (`event_type`, `created_at`) | Attribution |
 | `ai_eval_case` | btree (`status`), GIN (`tags`) | Eval curation |
-| `audit_log` | btree (`created_at` DESC), btree (`actor_user_id`), btree (`resource_type`, `resource_id`) | Audit viewer |
 | `order_operations` | btree (`cod_status`, `confirmation_due_at`), btree (`payment_method`) | COD queue + auto-cancel job |
 | `invoice` | unique (`invoice_number`), unique (`order_id`) | Numbering integrity |
 | `credit_note` | unique (`credit_note_number`), btree (`order_id`) | |
 | `return_request` | btree (`status`), btree (`order_id`) | Ops queue |
-| `refund_detail` | btree (`status`), btree (`order_id`) | Ops queue |
-| `shipment_event` | btree (`order_id`, `event_at` DESC) | Tracking timeline |
+| `refund_detail` | btree (`status`), btree (`order_id`), partial unique `UQ_refund_detail_idempotency` (`idempotency_key`) where not null | Ops queue + duplicate refund guard |
+| `shipment_event` | btree (`order_id`, `event_at` DESC), PK (`id`) | Tracking timeline + idempotent event insert |
+| `staff_invite` | btree (`email`), btree (`token_hash`) | Invite lookup / duplicate guards |
+| `staff_profile` | btree (`role`) | Role listing |
+| `audit_log` | btree (`created_at` DESC), btree (`actor_user_id`), btree (`resource_type`, `resource_id`), btree (`action`) | Audit viewer filters |
+| `document_sequence` | PK (`doc_type`, `financial_year`) | Invoice + credit note numbering |
+| `request_idempotency` | unique `UQ_request_idempotency_scope_key` (`scope`, `key`) | Admin mutation replay/lock |
+| `cod_remittance_order` | PK (`remittance_id`, `order_id`) | Remittance↔order linkage |
 | `webhook_event` | unique (`provider`, `event_id`), btree (`status`) | Idempotency |
 | `cod_remittance` | unique (`shiprocket_remittance_id`) | Reconciliation |
-| `document_sequence` | PK (`doc_type`, `financial_year`) | Sequential numbering |
 
 ## 8. Ownership and access
 
@@ -662,7 +692,7 @@ erDiagram
 - Medusa core migrations + custom module migrations run via Medusa CLI against the **direct (non-pooled)** Neon connection.
 - Flow: local → Neon staging branch → Neon production branch on promotion (TECH_SPEC §6.2).
 - Migrations are additive/expand-contract; destructive changes require backup + explicit approval.
-- Seed scripts: roles/permissions, grade definitions (values TBD), AI prompt v1 + config defaults, sample catalog for local/staging only.
+- Seed scripts: roles/permissions (seeded by `Migration20261231120000` from shared `ROLE_PERMISSIONS`), grade definitions (values TBD), AI prompt v1 + config defaults, sample catalog for local/staging only, and bootstrap Super Admin (`apps/backend/scripts/seed-admin.ts` / `pnpm --filter @klarone/backend seed:admin`, env `ADMIN_EMAIL`/`ADMIN_PASSWORD`).
 
 ## 11. Open decisions
 
@@ -683,3 +713,4 @@ erDiagram
 |---|---|---|
 | 2026-12-22 | 0.1 | Data model drafted: custom modules for refurb, search, AI, access/audit, orders/COD/invoicing, platform; indexes, lifecycle, retention, open decisions |
 | 2026-12-22 | 0.2 | Clarified custom search module registers under Medusa key `search_custom` (`search` is reserved by Medusa's built-in Search Module) |
+| 2027-01-02 | 0.4 | Phase 7 schema: added `platform_setting` + `request_idempotency`; aligned `staff_invite` (`invt_*`, 72 h), `audit_log` (`aud_*`), `shipment_event` (`shpe_*`), `refund_detail` (`failure_reason`, partial unique `idempotency_key`), `credit_note` (`tax_rate_pct`, `status`, `KLRN/CN` numbering, R2 key), `cod_remittance_order` (no timestamps), mock `MOCK-REM-YYYYMMDD` batches, import report `csv_text`, indexes, seeding notes |

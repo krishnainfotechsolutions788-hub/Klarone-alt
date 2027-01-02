@@ -438,6 +438,7 @@ export async function retrieveOrderGraph(
       "items.total",
       "items.thumbnail",
       "items.metadata",
+      "items.requires_shipping",
       "shipping_address.first_name",
       "shipping_address.last_name",
       "shipping_address.address_1",

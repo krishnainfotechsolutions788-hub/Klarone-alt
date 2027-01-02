@@ -8,6 +8,8 @@ import {
   Invoice,
   CreditNote,
   ReturnRequest,
+  RefundDetail,
+  ShipmentEvent,
   CheckoutSession,
   NotificationLog,
 } from "./models";
@@ -26,6 +28,8 @@ class OpsModuleService extends MedusaService({
   Invoice,
   CreditNote,
   ReturnRequest,
+  RefundDetail,
+  ShipmentEvent,
   CheckoutSession,
   NotificationLog,
 }) {}

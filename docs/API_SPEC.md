@@ -1,8 +1,8 @@
 # API SPEC: Klarone
 
 **Status:** Approved
-**Version:** 0.2
-**Last updated:** 2026-12-30
+**Version:** 0.3
+**Last updated:** 2027-01-02
 
 ## 1. Document status
 
@@ -21,7 +21,7 @@
 - **Money:** custom endpoints use **integer paise** with `_paise` suffix (e.g. `price_paise: 3499900` = ₹34,999). Medusa core endpoints keep Medusa's native money format. Display currency is INR.
 - **Validation:** Zod schemas in `packages/shared`; malformed body → `400 VALIDATION_ERROR`; semantically invalid values → `422 VALIDATION_ERROR` with `details[]` (`field`, `message`).
 - **Pagination:** `limit` (default 20, max 100) + `offset` (default 0); response includes `count`, `limit`, `offset`.
-- **Idempotency:** `Idempotency-Key` header supported on order/refund/shipment/invite creation; duplicate key returns the original result. Webhooks are idempotent by provider event ID.
+- **Idempotency:** `Idempotency-Key` (or `X-Idempotency-Key`) header (8–120 chars) supported on custom admin mutations — order cancel/COD confirm/COD cancel/return decision/refund create/refund process/shipment create/invoice generate/cancel/credit note issue, remittance record/reconcile, staff invite, search synonyms, reindex, AI prompt/eval mutations. Keys are stored per scope in `request_idempotency`. Replaying the same key with the same payload returns the original status/body with `Idempotent-Replayed: true`; a different payload returns `409 CONFLICT` (`details.reason = "idempotency_key_reused"`), and an in-flight duplicate returns `409 CONFLICT` (`idempotency_in_progress`). Without a key the mutation runs normally. Webhooks are idempotent by provider event ID.
 - **Correlation:** responses include `X-Request-Id`; error bodies include `request_id`.
 
 ## 3. Authentication and authorization
@@ -33,7 +33,7 @@
 | Browser → storefront | Next.js BFF routes under `/api/*`; customer session in httpOnly, Secure, SameSite=Lax cookie | Browser never receives Medusa admin/internal keys |
 | Customer | Medusa customer auth (email/password or Google) → JWT held in the httpOnly cookie by the storefront; storefront sends `Authorization: Bearer <token>` to Medusa | Register, login, verification, password reset through Medusa auth routes |
 | Guest | No account; cart ID in httpOnly cookie; guest order lookup requires order ID + email | |
-| Admin user | Cloudflare Access at `admin.klarone.in` → Medusa admin auth (`/auth/user/emailpass`, bearer token) → server-side RBAC middleware on every `/admin/*` request | UI hides disallowed actions; server enforces (`AUTHORIZATION_SPEC.md`) |
+| Admin user | Cloudflare Access at `admin.klarone.in` → Medusa admin auth (`/auth/user/emailpass`, session cookie or HS256 bearer token) → custom `adminAccessMiddleware` on every `/admin/*` request | UI hides disallowed actions; server enforces (`AUTHORIZATION_SPEC.md`) |
 | Webhooks | Provider signature verification (raw body) | No Medusa auth; unsigned/invalid requests rejected |
 | Medusa → storefront revalidate | `x-klarone-revalidate-secret` header | `/api/revalidate` only |
 
@@ -43,7 +43,8 @@
   - Google OAuth is enabled only when `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_CALLBACK_URL` are all set on the backend; the login/register pages hide the Google button otherwise. Storefront callback is `GET /api/auth/google/callback`, which calls Medusa's `GET /auth/customer/google/callback` (not `/auth/customer/google`).
   - Password reset uses Medusa's `auth.password_reset` event → storefront subscriber emails `${KLARONE_STOREFRONT_URL or site URL}/account/reset-password?token=…` (15 min, single use). Requests always return `202` (no account enumeration).
   - `POST /store/carts/:id/customer` (guest cart merge on login/register) takes a strict empty body `{}` — never send `additional_data`.
-- **Admin auth routes:** Medusa admin login/token refresh; no separate password store.
+- **Admin auth routes:** Medusa admin login/token refresh; no separate password store. All custom admin route handlers declare `export const AUTHENTICATE = false` so Medusa's route-loader auto-auth is skipped and the single custom `adminAccessMiddleware` owns `/admin/*` authentication/authorization. It accepts the Medusa admin session (`req.session.auth_context` with `actor_type = "user"`) or an HS256 bearer JWT (`actor_type = "user"`, `actor_id`, signed with `JWT_SECRET`), rate-limits at 300/min per admin user, loads the active `staff_profile` + `role_permission` set (falling back to shared role defaults), resolves the route from the central route→permission table (`lib/admin-routes.ts`) with default deny, audits `access.denied` and generic `admin.core_mutation`, and returns the standard error body for `401`/`403`.
+- **Public invite acceptance:** `GET /admin/staff/invites/accept?token=…` (HTML, `Cache-Control: no-store`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`) and `POST /admin/staff/invites/accept` are the only pre-auth `/admin/*` methods (`invite_accept`); the handler validates the single-use hashed invite token and password policy. Invite links are built from `KLARONE_BACKEND_URL` (fallback `KLARONE_ADMIN_URL`, then `http://localhost:9000`) + `/admin/staff/invites/accept?token=…`; `AUDIT_IP_SALT` salts hashed audit IPs (falls back to `JWT_SECRET`).
 - **No API keys for customers.** The earlier "admin API key + basic auth" idea is replaced by Cloudflare Access + Medusa admin auth + RBAC.
 
 ## 4. Medusa core routes used (not redefined here)
@@ -338,23 +339,23 @@ Invoice PDFs live in R2 under `invoices/<FY>/<safe invoice number>.pdf` and are 
 
 ## 7. Custom admin routes (Medusa `/admin/*`)
 
-All routes require admin auth + Cloudflare Access + RBAC; every state-changing call writes `audit_log`. Roles in parentheses are the minimum allowed; Super Admin always allowed.
+All routes require admin auth + Cloudflare Access + RBAC; every state-changing call writes `audit_log` (custom handlers write domain-specific audit rows; successful mutating core `/admin/*` requests get a generic `admin.core_mutation` row; denied requests write `access.denied`). Custom routes enforce the standard error body and a 300/min per-admin-user rate limit; money values use integer paise with `_paise`. Custom admin handlers declare `AUTHENTICATE = false`; `adminAccessMiddleware` owns authentication/authorization for every `/admin/*` route (`AUTHORIZATION_SPEC.md` §7). Roles in parentheses are the minimum allowed; Super Admin always allowed.
 
 ### 7.1 AI workspace (Developer; Analyst aggregate metrics only; Super Admin)
 
 | Method & path | Purpose | Permission |
 |---|---|---|
-| `GET /admin/ai/sessions` | List sessions; filters `outcome`, `feedback`, `fallback_used`, `entry_point`, `model_id`, `prompt_version`, `from`, `to`, `q`, pagination | `ai.sessions.read` |
-| `GET /admin/ai/sessions/:id` | Session detail: messages, turns, candidates snapshot, feedback, outcomes, redacted prompt/context, latency/tokens/cost | `ai.sessions.read` |
-| `GET /admin/ai/metrics` | Aggregate metrics: consult count, fallback rate, p95 first-token/latency, feedback ratio, cost/day, conversion | `ai.metrics.read` (Analyst read) |
-| `GET /admin/ai/usage` | Daily usage from `ai_usage_daily` (`from`, `to`) | `ai.metrics.read` (Analyst read) |
-| `GET /admin/ai/config` / `PATCH /admin/ai/config` | Read/update kill switch, primary/fallback model, caps, active prompt version (confirmation required for kill switch/model switch) | `ai.config.manage` |
-| `GET /admin/ai/prompt-versions` / `POST /admin/ai/prompt-versions` / `POST /admin/ai/prompt-versions/:version/activate` | Manage prompt versions | `ai.prompts.manage` |
-| `GET /admin/ai/eval-cases` / `POST /admin/ai/eval-cases` | List/create eval cases (manual or from a turn: `{ turn_id, tags?, expected_constraints? }`) | `ai.eval.manage` |
-| `PATCH /admin/ai/eval-cases/:id` | Update status (`approved` / `rejected`), tags, expectations | `ai.eval.manage` |
-| `POST /admin/ai/eval-cases/export` | Export approved cases as JSONL with `dataset_version`; returns `{ dataset_version, count, object_key }` (or download) | `ai.eval.manage` |
-| `GET /admin/ai/eval-runs` / `GET /admin/ai/eval-runs/:id` | List/view eval runs + metrics | `ai.eval.manage` |
-| `GET /admin/ai/eval-runs/compare?ids=a,b` | Side-by-side run comparison | `ai.eval.manage` |
+| `GET /admin/ai/sessions` | List sessions (redacted); filters `outcome`, `feedback`, `fallback_used`, `entry_point`, `model_id`, `prompt_version`, `from`, `to`, `q`, `limit`, `offset` | `ai.sessions.read` |
+| `GET /admin/ai/sessions/:id` | Session detail: redacted session, turns, messages, candidates snapshot, feedback, outcomes, prompt/context, latency/tokens/cost | `ai.sessions.read` |
+| `GET /admin/ai/metrics?from=&to=` | Aggregate metrics: consult count, fallback rate, p95 first-token/latency, feedback ratio, cost/day, conversion | `ai.metrics.read` (Analyst read) |
+| `GET /admin/ai/usage?from=&to=` | Daily usage from `ai_usage_daily` | `ai.metrics.read` (Analyst read) |
+| `GET /admin/ai/config` / `PATCH /admin/ai/config` | Get `{ config }` / update kill switch, primary/fallback model, caps, default `top_n`, active prompt version; returns `{ config }`; `confirm: true` required for kill switch/model changes; audits `ai.kill_switch_toggled`, `ai.model_changed`, `ai.config_updated` | `ai.config.manage` |
+| `GET /admin/ai/prompt-versions` / `POST /admin/ai/prompt-versions` / `POST /admin/ai/prompt-versions/:version/activate` | Manage prompt versions (`{ prompt_versions, count }`, `201 { prompt_version }`, `200 { prompt_version, config }`); activate audited | `ai.prompts.manage` |
+| `GET /admin/ai/eval-cases` / `POST /admin/ai/eval-cases` | List (`status`, `tag`, `dataset_version`, pagination) / create eval cases (`201 { case }`; manual or from a turn: `{ turn_id, tags?, expected_constraints? }`) | `ai.eval.manage` |
+| `PATCH /admin/ai/eval-cases/:id` | Update status (`candidate` / `approved` / `rejected`), tags, expectations; returns `{ case }` | `ai.eval.manage` |
+| `POST /admin/ai/eval-cases/export` | Export approved cases as JSONL with `dataset_version`; returns `{ dataset_version, count, object_key, stored, url?, expires_at?, jsonl? }` (R2 signed link when storage configured, inline fallback otherwise) | `ai.eval.manage` |
+| `GET /admin/ai/eval-runs` / `GET /admin/ai/eval-runs/:id` | List (`{ runs, count, limit, offset }`) / view (`{ run }`) eval runs + metrics | `ai.eval.manage` |
+| `GET /admin/ai/eval-runs/compare?ids=a,b` | Side-by-side comparison of 2–5 run ids | `ai.eval.manage` |
 
 - Analyst is limited to the aggregate metrics/usage endpoints (`ai.metrics.read`); session transcripts, eval cases, prompt versions, and config require Developer (`AUTHORIZATION_SPEC.md` §5).
 
@@ -362,73 +363,107 @@ All routes require admin auth + Cloudflare Access + RBAC; every state-changing c
 
 | Method & path | Purpose |
 |---|---|
-| `GET /admin/catalog/quality` | Products with missing specs/images, untagged, enrichment failed/stale |
-| `PATCH /admin/catalog/products/:id/refurb-profile` | Edit product-level refurb profile (specs, tags, summary, accessories, checklist, HSN) |
-| `PATCH /admin/catalog/variants/:variantId/refurb-profile` | Edit grade, battery %, cosmetic notes, warranty, serial ref, active flag |
-| `POST /admin/catalog/products/:id/enrich` | Re-run enrichment + re-index |
-| `GET /admin/catalog/grades` / `POST /admin/catalog/grades` / `PATCH /admin/catalog/grades/:code` | Manage grade definitions |
-| `POST /admin/catalog/imports` | Create CSV import job (file already uploaded via `/admin/uploads` or multipart); validates and returns report |
-| `GET /admin/catalog/imports` / `GET /admin/catalog/imports/:id` | Import history + row errors |
-| `POST /admin/catalog/imports/:id/apply` | Apply validated rows (creates/updates products per OD-F06) |
-| `GET /admin/catalog/export` | Export catalog CSV |
-| `GET /admin/search/insights?from=&to=` | Top searches, zero-result searches, low-click searches |
-| `GET /admin/search/synonyms` / `POST /admin/search/synonyms` / `PATCH /admin/search/synonyms/:id` / `DELETE /admin/search/synonyms/:id` | Manage synonyms |
-| `POST /admin/search/reindex` | Bulk reindex all products (`{ scope?: "all" | "stale" | product_ids[] }`) |
+| `GET /admin/catalog/quality?issue=&q=&limit=&offset=` | Data-quality dashboard: `{ generated_at, summary, count, limit, offset, products }`; issue flags `missing_profile`, `missing_specs`, `missing_images`, `untagged`, `missing_summary`, `enrichment_failed`, `enrichment_stale`; permission `catalog.read` |
+| `PATCH /admin/catalog/products/:id/refurb-profile` | Edit product-level refurb profile (specs, tags, summary, accessories, checklist, HSN); merges `manual_overrides`, resets enrichment to pending; `catalog.write` |
+| `PATCH /admin/catalog/variants/:variantId/refurb-profile` | Edit grade, battery %, cosmetic notes, warranty, serial ref, active flag; `catalog.write` |
+| `POST /admin/catalog/products/:id/enrich` | Re-run enrichment + re-index; idempotent; `catalog.enrich` |
+| `GET /admin/catalog/grades` / `POST /admin/catalog/grades` / `GET\|PATCH\|DELETE /admin/catalog/grades/:code` | Manage grade definitions: list `{ grades, count }`, detail `{ grade }`, create `201 { grade }`, PATCH `{ grade }`; DELETE soft-deletes an unused grade (`{ code, deleted: true }`; in-use grades rejected; create/PATCH restores); reads `catalog.read`, writes `catalog.grades.manage` |
+| `POST /admin/catalog/imports` | Validate a CSV import: `{ csv_text }` (or `csv`; max 512 KB) or raw `text/csv`; stores `csv_text` in report JSON, validates rows, returns job + report; `catalog.import` |
+| `GET /admin/catalog/imports` / `GET /admin/catalog/imports/:id` | Import history + row errors; `catalog.read` |
+| `POST /admin/catalog/imports/:id/apply` | Apply validated rows — **create-only** (interim OD-F06; existing products/handles reported, not updated); idempotent; creates products, auto-generates placeholder images, enriches; audits; `catalog.import` |
+| `GET /admin/catalog/export` | Export catalog as import-compatible CSV (`text/csv` with `Content-Disposition`); `catalog.import` |
+| `GET /admin/search/insights?period=30` or `?from=&to=` | Top searches, zero-result searches, low-click searches + overview; computed from redacted `query_redacted` only; `search.insights.read` |
+| `GET /admin/search/synonyms` / `POST /admin/search/synonyms` / `PATCH /admin/search/synonyms/:id` / `DELETE /admin/search/synonyms/:id` | Manage synonyms; reads `search.insights.read`, writes `search.synonyms.manage`; writes audited + idempotent (`search_synonym_*`) |
+| `POST /admin/search/reindex` | Bulk reindex (`{ scope?: "all" \| "stale" \| product_ids[] }`); idempotent (`search_reindex`), audited; `search.reindex` |
 
 ### 7.3 Order operations, COD, invoices, refunds (Order Manager — operations; Finance — refunds, invoices, credit notes, remittances; Support — read + notes; Super Admin)
 
 | Method & path | Purpose | Permission / notes |
 |---|---|---|
-| `GET /admin/orders/queue?status=` | Operational queues: `cod_pending_confirmation`, `ready_to_ship`, `in_transit`, `delivered`, `rto`, `return_requested`, `refund_requested` | `orders.read` |
-| `GET /admin/orders/:id/operations` | Order ops detail: payment method, COD state, remittance, returns, refunds, invoices, tracking events, internal notes | `orders.read` |
-| `POST /admin/orders/:id/cod/confirm` | Confirm COD order → allowed to ship | `orders.cod.confirm` |
-| `POST /admin/orders/:id/cod/cancel` | Cancel COD order (releases stock; audit) | `orders.cod.cancel` |
-| `POST /admin/orders/:id/cancel` | Cancel prepaid/COD order before dispatch `{ reason }` (prepaid → refund workflow) | `orders.cancel` |
-| `POST /admin/orders/:id/notes` | Add internal note | `orders.notes.write` (Support, Order Manager) |
-| `POST /admin/orders/:id/shipments` | Create Shiprocket shipment (label, pickup); `Idempotency-Key` supported | `orders.ship` |
-| `POST /admin/orders/:id/return-requests/:requestId/decision` | `{ decision: "approved" | "rejected", note? }` | `orders.returns.decide` |
-| `POST /admin/orders/:id/refunds` | Create refund `{ amount_paise, method: "razorpay" | "cod_bank_transfer", reason, payout_reference? }`; Order Manager creates a refund request (`refunds.request`), Finance executes immediately (`refunds.process`); `Idempotency-Key` | `refunds.request` / `refunds.process` |
-| `POST /admin/refunds/:id/process` | Finance executes a requested refund (Razorpay refund or COD bank/UPI payout); idempotent | `refunds.process` |
-| `GET /admin/cod/remittances` / `POST /admin/cod/remittances` | List/sync Shiprocket remittances | `cod.remittance.manage` (Order Manager, Finance) |
-| `POST /admin/cod/remittances/:id/reconcile` | Match remittance to orders `{ order_ids: [], amounts_paise: {} }` | `cod.remittance.manage` |
-| `GET /admin/invoices` / `GET /admin/invoices/:id/pdf` | List invoices; get signed PDF URL | `invoices.read` (Support, Order Manager, Finance read) |
-| `POST /admin/orders/:id/invoice` | Generate GST invoice if missing (idempotent: returns existing) | `invoices.manage` (Finance only — OD-AU07) |
-| `POST /admin/orders/:id/credit-notes` | Issue credit note linked to refund/invoice | `credit_notes.manage` (Finance only) |
+| `GET /admin/orders/queue?status=&limit=&offset=` | Operational queues: `cod_pending_confirmation`, `ready_to_ship`, `in_transit`, `delivered`, `rto`, `return_requested`, `refund_requested`; response `{ status, count, orders }` | `orders.read` |
+| `GET /admin/orders/:id/operations` | Order ops detail: order summary, payment method, COD state, remittances, returns, refunds, invoices, credit notes, tracking events, internal notes | `orders.read` |
+| `POST /admin/orders/:id/cod/confirm` | Confirm COD order → allowed to ship; issues the GST invoice idempotently (`already_confirmed` on repeat); idempotent (`order_cod_confirm`); audits `order.cod_confirmed` | `orders.cod.confirm` |
+| `POST /admin/orders/:id/cod/cancel` | Cancel a `pending_confirmation`/`confirmed` COD order before dispatch, release stock, email customer `{ reason? }`; `409 already_shipped`; idempotent; audits `order.cod_cancelled` | `orders.cod.cancel` |
+| `POST /admin/orders/:id/cancel` | Cancel prepaid/COD order before dispatch `{ reason }` (required ≤500 chars; prepaid creates a refund record as applicable; customer email); idempotent (`order_cancel`); audits `order.cancelled` | `orders.cancel` |
+| `POST /admin/orders/:id/notes` | Append internal note `{ note }` (or `text`, ≤2000 chars); `201 { order_id, notes, added }`; audits `order.note_added` | `orders.notes.write` (Support, Order Manager) |
+| `POST /admin/orders/:id/shipments` | Create Shiprocket shipment (live when credentials exist, deterministic mock otherwise): creates Medusa fulfillment, records synthetic `shipment_event`, moves COD `confirmed → shipped`, emails shipped; `201 { order_id, shipment }`; rejects cancelled order, unconfirmed COD (`409 cod_not_confirmed`), existing active shipment (`409 shipment_already_exists`), `422 no_shippable_items`; idempotent; audits `order.shipment_created` | `orders.ship` |
+| `POST /admin/orders/:id/return-requests/:requestId/decision` | `{ decision: "approved" \| "rejected", note? }`; returns `{ request }`; customer decision email; idempotent; audits `order.return_request_decided` | `orders.returns.decide` |
+| `POST /admin/orders/:id/refunds` | Create refund `{ amount_paise, method: "razorpay" \| "cod_bank_transfer", reason, payout_reference? }`; Order Manager creates a `requested` refund (`201`), Finance executes immediately (`201` processed); `200` on idempotent replay; audits `order.refund_requested` / `order.refund_processed`; idempotent (`order_refund_create`) | `refunds.request` / `refunds.process` |
+| `GET /admin/refunds?status=&order_id=&limit=&offset=` | List refunds `{ refunds, count }` (with `order_email` for PII-eligible roles) | `refunds.read` |
+| `GET /admin/refunds/:id` | Refund detail `{ refund }` (includes `order_email`) | `refunds.read` |
+| `POST /admin/refunds/:id/process` | Finance executes a `requested` refund (Razorpay refund or COD bank/UPI payout `{ payout_reference? }`) → `{ refund, already_processed }`; idempotent on status and `Idempotency-Key`; audits `order.refund_processed` | `refunds.process` |
+| `GET /admin/cod/remittances?status=&limit=&offset=` | List remittance batches `{ remittances, count }` | `cod.remittance.manage` (Order Manager, Finance) |
+| `POST /admin/cod/remittances` | Record/update a remittance manually `{ shiprocket_remittance_id, amount_paise, remitted_at?, reference? }` → `201`/`200 { remittance, created }`; idempotent (`cod_remittance_record`) | `cod.remittance.manage` |
+| `POST /admin/cod/remittances/sync` | Sync remittances `{ batches?: [...] }` → `{ synced, created, updated, mode, remittances, unmatched_orders }`; with batches imports them; mock mode without batches groups delivered/unbatched COD orders by IST delivery day into `MOCK-REM-YYYYMMDD` batches (opening `-2`, `-3` suffixes when the base batch is already reconciled); live mode without batches returns `synced: 0` (no live remittance API) | `cod.remittance.manage` |
+| `POST /admin/cod/remittances/:id/reconcile` | Match remittance to COD orders `{ order_ids: [], amounts_paise?: { [orderId]: paise } }`; defaults to each order's `cod_amount_due_paise`; sum must equal remittance amount (`422 remittance_amount_mismatch`); orders must be COD in `delivered`/`remittance_pending`/`settled`; marks linked orders `settled` and remittance `reconciled`; idempotent for same order set (`already_reconciled: true`; `409 already_reconciled` otherwise) | `cod.remittance.manage` |
+| `GET /admin/invoices?status=&order_id=&limit=&offset=` | List invoices (`invoices`, `count`, `limit`, `offset`) | `invoices.read` (Support, Order Manager, Finance read) |
+| `GET /admin/invoices/:id/pdf` | Signed invoice PDF URL `{ invoice_id, invoice_number, status, url, expires_at }` (15 min); `409 invoice_not_issued` if PDF missing; `404` unknown | `invoices.read` |
+| `POST /admin/orders/:id/invoice` | Generate GST invoice if missing; existing issued invoice → `200 { invoice, created: false }`; new → `201 { invoice, created: true }`; `409` `order_cancelled`/`invoice_cancelled`/`cod_not_confirmed`; `422` `SELLER_CONFIG_MISSING`/`GST_MARGIN_SCHEME_NOT_CONFIGURED`/`INVOICE_SEQUENCE_MISSING`; idempotent; audits `invoice.generated` | `invoices.manage` (Finance only — OD-AU07 resolved) |
+| `POST /admin/invoices/:id/cancel` | Mark an issued invoice cancelled `{ reason? }` → `200 { invoice, cancelled, already_cancelled }`; the number stays consumed; idempotent; audits `invoice.cancelled` | `invoices.manage` |
+| `POST /admin/orders/:id/credit-notes` | Issue a GST credit note linked to the issued invoice and a refund (explicit `refund_id`, otherwise the order's latest refund) `{ refund_id?, amount_paise?, reason? }`; capped at invoice total minus issued credits (`422 credit_exceeds_invoice`); requires an issued invoice; `201 { credit_note }`; idempotent (`order_credit_note_create`); emails customer; audits `credit_note.issued` | `credit_notes.manage` (Finance only) |
+| `GET /admin/credit-notes?order_id=&invoice_id=&limit=` | List credit notes `{ credit_notes, count }` | `credit_notes.manage` |
+| `GET /admin/credit-notes/:id/pdf` | Signed credit note PDF URL `{ credit_note, url, expires_at }` (7-day signed link) | `invoices.read` |
+| `POST /admin/customers/:id/notes` | Append internal customer note `{ note }` (or `text`); `201`; audits `customer.note_added` | `customers.notes.write` |
 
 ### 7.4 Staff, roles, audit log (Super Admin)
 
 | Method & path | Purpose |
 |---|---|
-| `GET /admin/staff` | List staff + roles + active status |
-| `POST /admin/staff/invites` | `{ email, role }` → invite + email; `Idempotency-Key`; 409 if email already staff |
-| `POST /admin/staff/invites/:id/resend` / `DELETE /admin/staff/invites/:id` | Resend/revoke invite |
-| `PATCH /admin/staff/:userId/role` | Change role `{ role }` (last-Super-Admin protection) |
-| `POST /admin/staff/:userId/deactivate` / `POST /admin/staff/:userId/reactivate` | Deactivate (revokes sessions immediately) / reactivate |
-| `GET /admin/access/me` | Effective permissions for the signed-in staff user (used by the admin UI to hide/disable actions; server still enforces) |
-| `GET /admin/access/permissions` | Role→permission matrix for UI |
-| `GET /admin/audit-log` | Filters: `actor_user_id`, `action`, `resource_type`, `resource_id`, `from`, `to`; pagination |
+| `GET /admin/staff` | List staff + roles + active status (`staff.read`) |
+| `POST /admin/staff/invites` | `{ email, role }` → `201 { invite, email_sent }` + email; `Idempotency-Key`; `409` if email already staff (`email_already_staff`) or active invite pending (`invite_already_pending`); audits `staff.invite_created` (`staff.manage`) |
+| `GET /admin/staff/invites` | List invites (`{ invites, count }`; tokens are never returned) (`staff.read`) |
+| `POST /admin/staff/invites/:id/resend` / `DELETE /admin/staff/invites/:id` | Resend (new token/expiry)/revoke pending invite (`staff.manage`; audits `staff.invite_resent` / `staff.invite_revoked`) |
+| `GET /admin/staff/invites/accept?token=…` | **Public** HTML invite acceptance page (pre-auth; no-store, frame-deny, no-referrer); inline form POSTs to the route below |
+| `POST /admin/staff/invites/accept` | **Public** `{ token, password, display_name? }`; validates single-use SHA-256 hashed token (72 h TTL); creates Medusa admin user + emailpass credential + active `staff_profile`; `201 { user_id, email, role, display_name, message }`; errors: missing/invalid token `401 UNAUTHORIZED` (`invite_invalid`), reused `409 CONFLICT` (`invite_used`), revoked `401` (`invite_revoked`), expired `422 UNPROCESSABLE` (`invite_expired`), weak/mismatched password `400 VALIDATION_ERROR` (≥12 chars, not equal to email); audits `staff.invite_accepted` |
+| `PATCH /admin/staff/:userId/role` | Change role `{ role }`; last-Super-Admin protection; audits `staff.role_changed` (`staff.manage`) |
+| `POST /admin/staff/:userId/deactivate` / `POST /admin/staff/:userId/reactivate` | Deactivate (immediate — `staff_profile.is_active = false` checked on every request; last-Super-Admin protection) / reactivate; audits `staff.deactivated` / `staff.reactivated` (`staff.manage`) |
+| `GET /admin/access/me` | Effective permissions for the signed-in staff user (`{ user_id, role, role_label, display_name, permissions }`); any authenticated staff |
+| `GET /admin/access/permissions` | Role→permission matrix for UI (`{ roles, permissions, matrix, role_permissions }`) (`roles.read`, Super Admin) |
+| `GET /admin/audit-log?actor_user_id=&action=&resource_type=&resource_id=&from=&to=&limit=&offset=` | Append-only audit viewer (`{ audit_log, count, limit, offset }`, default limit 50 max 200); before/after secrets masked; `audit.read` |
 
 ### 7.5 Insights (Analyst, Super Admin)
 
 | Method & path | Purpose |
 |---|---|
-| `GET /admin/insights/sales?from=&to=` | Orders, revenue (prepaid/COD split), AOV |
-| `GET /admin/insights/funnel?from=&to=` | View → search/AI consult → PDP → cart → checkout → purchase |
-| `GET /admin/insights/cod?from=&to=` | COD share, RTO rate, remittance status |
-| `GET /admin/insights/ai-attribution?from=&to=` | AI consult → add to cart → purchase attribution |
-| `GET /admin/insights/export?type=&from=&to=` | CSV export |
+| `GET /admin/insights/sales?from=&to=` | Orders, revenue (prepaid/COD split, refunds/credit notes), AOV (`insights.read`) |
+| `GET /admin/insights/funnel?from=&to=` | View → search/AI consult → PDP → cart → checkout → purchase; view counts unavailable without GA4/PostHog (explicit note) (`insights.read`) |
+| `GET /admin/insights/cod?from=&to=` | COD share, RTO rate, remittance status (`insights.read`) |
+| `GET /admin/insights/ai-attribution?from=&to=` | AI consult → add to cart → purchase attribution (`insights.read`) |
+| `GET /admin/insights/export?type=&from=&to=` | Aggregate-only CSV export (`text/csv`); audits `insights.exported`; `insights.export` |
+
+- All insights endpoints are live SQL aggregates (no PII; OD-A07 resolved); date ranges default to the last 30 days (`from`/`to` ISO or `YYYY-MM-DD`).
+
+### 7.6 Settings and integrations (Super Admin; Finance tax; read for Order Manager/Finance)
+
+| Method & path | Purpose | Permission |
+|---|---|---|
+| `GET /admin/settings` | Effective runtime settings snapshot: `{ cod, policies, tax: { persisted, effective } }` | `settings.read` |
+| `PATCH /admin/settings` | Partial update `{ cod?, policies?, tax? }` → `{ updated, settings }`; each changed section audited (`settings.cod_updated`, `settings.policies_updated`, `settings.tax_updated`); tax additionally requires `tax.settings.manage` | `settings.manage` (tax: `tax.settings.manage`) |
+| `GET /admin/settings/cod` / `PATCH /admin/settings/cod` | `{ cod: { cod_fee_paise, cod_cap_paise, cod_confirmation_sla_hours } }`; fee ≤ cap, SLA 1–168; persisted overrides env defaults immediately | `settings.read` / `settings.manage` |
+| `GET /admin/settings/policies` / `PATCH /admin/settings/policies` | `{ policies: { returns_window_days, warranty_summary, return_policy, privacy_policy, terms_of_service, shipping_policy, support_email } }` | `settings.read` / `settings.manage` |
+| `GET /admin/settings/tax` / `PATCH /admin/settings/tax` | `{ tax: ... }` persisted overrides + effective invoice tax/seller config (rate 0–50, 2-digit state code, scheme `gst_rate`/`margin`, HSN, prefix, seller legal name/GSTIN/address/state) | `settings.read` / `tax.settings.manage` |
+| `GET /admin/settings/integrations` / `PATCH /admin/settings/integrations` | `{ integrations: { environment, mode, providers: { configured }, ai: { kill_switch, primary_model, fallback_model } } }` — never returns secrets; PATCH currently accepts `{ ai_kill_switch: boolean }` only (audits `ai.kill_switch_toggled`); `200 { integrations }` | `integrations.manage` (Super Admin) |
 
 ## 8. Webhooks
 
 | Route | Provider | Verification | Handled events (initial list; verify against provider docs at integration) | Behaviour |
 |---|---|---|---|---|
 | `POST /hooks/razorpay` | Razorpay | `X-Razorpay-Signature` HMAC-SHA256 over raw body with webhook secret | `payment.captured`, `payment.failed`, `order.paid`, refund events (`refund.created`/`refund.processed`/`refund.failed`) | Verify → store `webhook_event` → 200 quickly → process via workflow (capture/fail, place order, refund status, emails, invoice) |
-| `POST /hooks/shiprocket` | Shiprocket | Token/signature per Shiprocket docs (`TBD` at integration) | Tracking/status updates (shipped, out for delivery, delivered, RTO, COD remittance where supported) | Verify → store `webhook_event` → update fulfillment/order ops → `shipment_event` → customer emails on key transitions |
+| `POST /hooks/shiprocket` | Shiprocket | Shared token `SHIPROCKET_WEBHOOK_TOKEN` via `x-shiprocket-token` / `x-api-key` header, `?token=` query, or `x-shiprocket-signature` (hex SHA-256 of raw body or HMAC-SHA256 with the token); fails closed when the token env is unset | Tracking/status updates (shipped, in transit, out for delivery, delivered, RTO, cancelled) | Verify → store `webhook_event` → update fulfillment/order ops → `shipment_event` → customer emails on key transitions |
 
 - Handlers read the **raw body** before JSON parsing; invalid signature → `401 WEBHOOK_SIGNATURE_INVALID` and no side effects.
 - Duplicate `(provider, event_id)` → `200 { "duplicate": true }`, no reprocessing.
 - Provider retries are expected; handlers return 2xx once the event is durably stored, with heavy work in the worker.
 - Exact payload fields are `TBD` and verified at integration (OD-A01); Razorpay event handling is described in `PAYMENT_SPEC.md` §6.4 and Shiprocket tracking/COD lifecycle in `PAYMENT_SPEC.md` §7.
+
+### 8.1 Shiprocket tracking webhook (implemented)
+
+- Invalid/missing verification → `401 WEBHOOK_SIGNATURE_INVALID` with no side effects (when `SHIPROCKET_WEBHOOK_TOKEN` is unset every request fails closed).
+- Duplicate event ids return `200 { duplicate: true }`; each processed event is stored in `webhook_event` with status `processed`/`ignored`/`failed`.
+- Order resolution: `order_id`, `channel_order_id`, `orderId`, or `data.order_id`, else lookup `shipment_id`/`awb` in `shipment_event`.
+- Status mapping (`normalizeShiprocketStatus`): `rto`/`return to origin` → `rto`; `cancel` → `cancelled`; `delivered` → `delivered`; `out for delivery`/`ofd` → `out_for_delivery`; `transit`/`reached` → `in_transit`; `ship`/`pickup`/`manifest`/`label`/`awb` → `shipped`. Unknown statuses are ignored.
+- Each transition inserts an idempotent `shipment_event` (id = hash of order/status/shipment/event time). `shipped`/`in_transit`/`out_for_delivery` move `confirmed`/`pending_confirmation` COD orders to `shipped`; `delivered` moves COD to `remittance_pending`, marks the fulfillment delivered, and emails `order_delivered`; `rto` moves COD to `rto`. `shipped` is also emailed when created via `POST /admin/orders/:id/shipments`.
+- Create-shipment uses the live Shiprocket API when credentials are set, otherwise a deterministic mock (`mock_ship_<hash>`, `MOCKAWB…`, courier `Klarone Express (mock)`, mock label/tracking URLs) when `SHIPROCKET_*` credentials are absent (blocked in production).
 
 ## 9. Error catalogue
 
@@ -476,13 +511,13 @@ Standard error body:
 
 | ID | Decision | Notes |
 |---|---|---|
-| OD-A01 | Exact Razorpay and Shiprocket webhook event names/payload fields | Confirm against provider docs in Phase 4 |
+| OD-A01 | Exact Razorpay and Shiprocket webhook event names/payload fields | Razorpay + Shiprocket webhook handlers implemented and verified with local test tokens (`401 WEBHOOK_SIGNATURE_INVALID`, inert invalid signature, idempotent duplicates); live-provider payload/signature details still pending real keys/credentials |
 | OD-A02 | Guest order access: order ID + email lookup vs signed order token | Proposed `POST /store/orders/lookup`; revisit for confirmation page UX |
 | OD-A03 | Whether `/store/search` stays internal-only or also accepts the publishable key | Proposed internal-only via storefront |
 | OD-A04 | Final rate-limit thresholds | Tune with real traffic/abuse tests |
 | OD-A05 | Eval export delivery: R2 download vs committing JSONL to `evals/` | Proposed export artifact + manual/CI sync to repo |
 | OD-A06 | Return-photo uploads at MVP | UI mentions optional photos; confirm scope |
-| OD-A07 | Insights computation: live queries vs materialized views | Decide in Phase 7 with data volume |
+| OD-A07 | Insights computation: live queries vs materialized views | Resolved (Phase 7): live SQL aggregate queries (no PII); revisit materialized views only if data volume requires |
 | OD-A08 | AI chat stream wire format (AI SDK UI message stream vs custom SSE events) | Finalize in `AI_SPEC.md` / Phase 5 |
 
 ## 12. Change history
@@ -490,3 +525,5 @@ Standard error body:
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-22 | 0.1 | API surface drafted: conventions, auth, Medusa core usage, custom store/admin routes, webhooks, errors, rate limits, open decisions |
+| 2026-12-31 | 0.2 | Storefront BFF, auth, account, checkout, post-purchase, invoices routes documented (Phase 4–6) |
+| 2027-01-02 | 0.3 | Phase 7 admin surface documented: idempotency convention (`request_idempotency`), custom RBAC middleware + public invite acceptance, detailed catalog/search/order/refund/remittance/invoice/credit-note/staff/audit/insights responses, settings & integrations section 7.6, Shiprocket webhook detail 8.1, OD-A01/A07 updates |
